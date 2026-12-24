@@ -7,7 +7,7 @@ const AVATARS = { web: "👑", muse: "🟣", pickle: "🟢", rok: "🔵", click:
 let sessionToken = sessionStorage.getItem("ai-office-session") || "";
 let mode = "meeting";           // "meeting" | "one-on-one"
 let oneOnOneTarget = null;
-let meetingTurns = Number(sessionStorage.getItem("ai-office-turns") || 12);
+let meetingTurns = 20;
 let discussionMode = sessionStorage.getItem("ai-office-discuss") || "free"; // "free" | "round"
 let activeMeetingId = null;
 let pollTimer = null;
@@ -124,7 +124,7 @@ function updateSettingsBadge() {
   if (!btn) return;
   const modeText = mode === "one-on-one" && oneOnOneTarget
     ? `${NAMES[oneOnOneTarget] || oneOnOneTarget} 1:1`
-    : `전체 회의 (${selectedParticipants().length}명 · ${discussionMode === "free" ? "자유 토론" : "순서제"} · ${meetingTurns}턴)`;
+    : `전체 회의 (${selectedParticipants().length}명 · ${discussionMode === "free" ? "자유 토론" : "순서제"} )`;
   btn.title = `회의 설정 — ${modeText}`;
   btn.setAttribute("aria-label", `회의 설정 (${modeText})`);
 }
@@ -145,7 +145,7 @@ $$('input[name="chat-mode"]').forEach((input) =>
     }
     $("#one-on-one-row").hidden = isMeeting;
     $("#participant-row").hidden = !isMeeting;
-    $("#turn-row").hidden = !isMeeting;
+    $("#turn-row").hidden = !activeMeetingId;
     $("#discussion-row").hidden = !isMeeting;
     updateSettingsBadge();
   }));
@@ -243,6 +243,7 @@ function renderFeed(data) {
 
   const active = data.active_meetings || [];
   activeMeetingId = active.length ? active[active.length - 1].meeting_id : null;
+  $("#turn-row").hidden = !activeMeetingId;
   $("#extend-btn").hidden = !activeMeetingId;
   $("#end-btn").hidden = !activeMeetingId;
   if (active.length) {
@@ -425,7 +426,7 @@ function passBadge(source, item) {
 
 function highlightMentions(text) {
   const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return esc.replace(/@(뮤즈|피클|록비서|클릭|붓짱|버드|제미나이|클로드|챗지피티|안티그래비티|안티|muse|pickle|rok|click|butjjang|bird|gemini|claude|gpt|chatgpt|antigravity)\b/gi,
+  return esc.replace(/@(전체|모두|all|뮤즈|피클|록비서|클릭|붓짱|버드|제미나이|클로드|챗지피티|안티그래비티|안티|muse|pickle|rok|click|butjjang|bird|gemini|claude|gpt|chatgpt|antigravity)\b/gi,
     '<mark class="mention">@$1</mark>');
 }
 
@@ -619,10 +620,99 @@ $("#composer").addEventListener("submit", async (event) => {
   }
 });
 
-// Enter 전송 (Shift+Enter 줄바꿈, 한글 조합 중에는 전송 안 함)
+// @ 멘션 자동완성 (방향키 이동, Enter/Tab 선택, Esc 닫기)
+const MENTION_ITEMS = [
+  { id: "all", label: "전체", sub: "뮤즈·Gemini·Claude·Antigravity", insert: "@전체 ", kw: ["전체", "모두", "all"] },
+  { id: "muse", label: "뮤즈", sub: "기본", insert: "@뮤즈 ", kw: ["뮤즈", "졸리", "muse"] },
+  { id: "gemini", label: "Gemini", sub: "기본", insert: "@Gemini ", kw: ["gemini", "제미나이"] },
+  { id: "claude", label: "Claude", sub: "기본", insert: "@Claude ", kw: ["claude", "클로드", "자비스"] },
+  { id: "antigravity", label: "Antigravity", sub: "기본", insert: "@Antigravity ", kw: ["antigravity", "안티그래비티", "안티"] },
+  { id: "pickle", label: "피클", sub: "추가", insert: "@피클 ", kw: ["피클", "pickle"] },
+  { id: "rok", label: "록비서", sub: "추가", insert: "@록비서 ", kw: ["록비서", "rok"] },
+  { id: "click", label: "클릭", sub: "추가", insert: "@클릭 ", kw: ["클릭", "click"] },
+  { id: "butjjang", label: "붓짱", sub: "추가", insert: "@붓짱 ", kw: ["붓짱", "butjjang"] },
+  { id: "bird", label: "버드", sub: "추가", insert: "@버드 ", kw: ["버드", "bird"] },
+  { id: "gpt", label: "챗지피티", sub: "추가", insert: "@챗지피티 ", kw: ["챗지피티", "gpt", "chatgpt"] },
+];
+let mentionMatches = [];
+let mentionIdx = 0;
+let mentionRange = null;
+
+function closeMentionMenu() {
+  mentionMatches = [];
+  mentionRange = null;
+  const menu = $("#mention-menu");
+  if (menu) { menu.hidden = true; menu.innerHTML = ""; }
+}
+
+function applyMentionItem(item) {
+  const input = $("#input");
+  if (!input || !mentionRange) return;
+  const val = input.value;
+  input.value = val.slice(0, mentionRange.start) + item.insert + val.slice(mentionRange.end);
+  const pos = mentionRange.start + item.insert.length;
+  input.setSelectionRange(pos, pos);
+  closeMentionMenu();
+  input.focus();
+}
+
+function renderMentionMenu() {
+  const menu = $("#mention-menu");
+  if (!menu) return;
+  if (!mentionMatches.length) { closeMentionMenu(); return; }
+  mentionIdx = ((mentionIdx % mentionMatches.length) + mentionMatches.length) % mentionMatches.length;
+  menu.innerHTML = "";
+  mentionMatches.forEach((item, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mention-opt" + (idx === mentionIdx ? " active" : "");
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", String(idx === mentionIdx));
+    btn.textContent = `@${item.label}`;
+    btn.title = item.sub;
+    btn.addEventListener("mousedown", (e) => { e.preventDefault(); applyMentionItem(item); });
+    menu.appendChild(btn);
+  });
+  menu.hidden = false;
+}
+
+function updateMentionMenu() {
+  const input = $("#input");
+  const pos = input.selectionStart ?? input.value.length;
+  const before = input.value.slice(0, pos);
+  const m = before.match(/(?:^|\s)@([^\s@]*)$/);
+  if (!m) { closeMentionMenu(); return; }
+  const q = m[1].toLowerCase();
+  const atPos = before.lastIndexOf("@");
+  mentionRange = { start: atPos, end: pos };
+  mentionMatches = q
+    ? MENTION_ITEMS.filter((it) => it.kw.some((k) => k.includes(q)))
+    : MENTION_ITEMS.slice(0, 5);
+  mentionIdx = 0;
+  renderMentionMenu();
+}
+
+$("#input").addEventListener("input", updateMentionMenu);
+
+// Enter 전송 (멘션 메뉴 열림 시 방향키 이동·Enter/Tab 선택·Esc 닫기, 한글 조합 중 안전)
 $("#input").addEventListener("keydown", (event) => {
+  if (mentionMatches.length && !event.isComposing) {
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      event.preventDefault(); mentionIdx++; renderMentionMenu(); return;
+    }
+    if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      event.preventDefault(); mentionIdx--; renderMentionMenu(); return;
+    }
+    if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault(); applyMentionItem(mentionMatches[mentionIdx]); return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault(); closeMentionMenu(); return;
+    }
+  }
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
+    closeMentionMenu();
     $("#composer").requestSubmit();
   }
 });

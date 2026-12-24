@@ -601,3 +601,17 @@ dialog#settings-dialog::backdrop {
 @media (max-width: 380px) {
   .checklist-6col { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* @ 멘션 자동완성 바 */
+#mention-menu {
+  display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; flex: none;
+  padding: 6px 12px; background: var(--cream); border-top: 1px solid var(--line);
+}
+.mention-opt {
+  flex: none; border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 700;
+  cursor: pointer; white-space: nowrap;
+}
+.mention-opt.active, .mention-opt:hover {
+  background: var(--navy); color: #fff; border-color: var(--navy);
+}

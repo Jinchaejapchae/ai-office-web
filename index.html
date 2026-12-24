@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=20261224e">
+<link rel="stylesheet" href="style.css?v=20261224f">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="config.js?v=20261213k"></script>
 </head>
@@ -121,6 +121,7 @@
   </div>
 
   <div id="attach-bar" hidden></div>
+  <div id="mention-menu" role="listbox" aria-label="멘션 대상 선택" hidden></div>
 
   <form id="composer">
     <button type="button" id="attach-btn" aria-label="파일·사진·영상 첨부" title="파일·사진·영상 첨부 (사진 10MB · 영상 50MB · 파일 20MB)">+</button>
@@ -201,16 +202,8 @@
       </div>
     </section>
 
-    <section class="setting-group" id="turn-row" aria-labelledby="lbl-turns">
-      <h2 class="setting-label" id="lbl-turns">회의 상한 (턴)</h2>
-      <div class="checklist checklist-6col">
-        <label class="check-item check-compact"><input type="radio" name="meeting-turns" value="4"><span>4</span></label>
-        <label class="check-item check-compact"><input type="radio" name="meeting-turns" value="6"><span>6</span></label>
-        <label class="check-item check-compact"><input type="radio" name="meeting-turns" value="8"><span>8</span></label>
-        <label class="check-item check-compact"><input type="radio" name="meeting-turns" value="12" checked><span>12</span></label>
-        <label class="check-item check-compact"><input type="radio" name="meeting-turns" value="20"><span>20</span></label>
-        <label class="check-item check-compact"><input type="radio" name="meeting-turns" value="30"><span>30</span></label>
-      </div>
+    <section class="setting-group" id="turn-row" aria-labelledby="lbl-turns" hidden>
+      <h2 class="setting-label" id="lbl-turns">진행 중 회의</h2>
       <div class="setting-actions">
         <button type="button" id="extend-btn" hidden>+4 연장</button>
         <button type="button" id="end-btn" hidden>회의 종료</button>
@@ -231,6 +224,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261224e"></script>
+<script src="app.js?v=20261224f"></script>
 </body>
 </html>
