@@ -1,0 +1,24 @@
+{
+  "name": "AI 비서실",
+  "short_name": "AI 비서실",
+  "description": "대표님과 AI 비서들(뮤즈·제미나이·클로드·안티그래비티)이 소통하는 독립 앱",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#141B3C",
+  "background_color": "#F7F8FB",
+  "icons": [
+    {
+      "src": "apple-touch-icon.png?v=2",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "favicon.png?v=2",
+      "sizes": "64x64",
+      "type": "image/png"
+    }
+  ]
+}
