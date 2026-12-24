@@ -94,6 +94,7 @@ button.toggle.bird.on     { background: var(--mint); border-color: var(--sky); }
 button.toggle.gemini.on   { background: var(--lilac); border-color: var(--navy-2); }
 button.toggle.claude.on   { background: var(--peach); border-color: var(--coral); }
 button.toggle.gpt.on      { background: var(--line); border-color: var(--muted); }
+button.toggle.antigravity.on { background: var(--sky); border-color: var(--navy-2); }
 button.toggle:not(.on)  { opacity: .45; text-decoration: line-through; }
 button.mode.on, button.pill.on { background: var(--navy); color: #fff; border-color: var(--navy); }
 #extend-btn { background: var(--cream); border-color: var(--lime-deep); font-weight: 700; }
@@ -117,6 +118,7 @@ header, #briefing, #controls, #status-line, #composer { flex: none; }
 .msg.gemini .bubble   { background: var(--lilac); border: 1px solid var(--navy-2); border-bottom-left-radius: 4px; }
 .msg.claude .bubble   { background: var(--peach); border: 1px solid var(--coral); border-bottom-left-radius: 4px; }
 .msg.gpt .bubble      { background: var(--line); border-bottom-left-radius: 4px; }
+.msg.antigravity .bubble { background: var(--sky); border: 1px solid var(--navy-2); border-bottom-left-radius: 4px; }
 .msg .meta { font-size: 12px; color: var(--muted); margin: 0 6px 3px; font-weight: 600; }
 .msg.web .meta { text-align: right; }
 .badge {
