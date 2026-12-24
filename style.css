@@ -462,3 +462,10 @@ h1 .title-logos { display: inline-flex; align-items: center; gap: 4px; vertical-
 h1 .title-logos img { width: 26px; height: 26px; display: block; }
 #login-gate h1 .title-logos img { width: 34px; height: 34px; }
 @media (max-width: 480px) { header h1 .title-logos img { width: 22px; height: 22px; } }
+
+/* 독립 앱 모드(PWA / 데스크톱 앱 창) safe-area 및 풀화면 대응 */
+@media (display-mode: standalone) {
+  #room { max-width: 100%; }
+  header { padding-top: max(12px, env(safe-area-inset-top)); }
+  #creator-credit { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+}

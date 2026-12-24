@@ -2,12 +2,18 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest?v=20261224a">
+<meta name="theme-color" content="#141B3C">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="AI 비서실">
 <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=20261214a">
+<link rel="stylesheet" href="style.css?v=20261224a">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="config.js?v=20261213k"></script>
 </head>
@@ -15,7 +21,7 @@
 
 <div id="login-gate">
   <h1><span class="title-logos" aria-label="피클, 뮤즈 졸리, 그록봇"><img src="logo-pickle.png?v=2" alt="피클" title="피클"><img src="logo-muse-jolly.png" alt="뮤즈 졸리" title="뮤즈 졸리"><img src="logo-grokbot.png?v=3" alt="그록봇" title="그록봇"></span> AI 비서실</h1>
-  <p>대표님과 아홉 비서가 모이는 방입니다.</p>
+  <p>뮤즈를 중심으로 제미나이·클로드·안티그래비티가 자유 토론·분업·협력하는 방입니다.</p>
   <div id="google-btn"></div>
   <p id="login-error" class="error"></p>
   <footer class="creator-credit-gate">
@@ -113,29 +119,29 @@
     <div class="row" id="participant-row" aria-label="참가 비서 선택">
       <span class="label">참가</span>
       <button type="button" class="toggle muse on" data-agent="muse">뮤즈</button>
-      <button type="button" class="toggle pickle on" data-agent="pickle">피클</button>
-      <button type="button" class="toggle rok on" data-agent="rok">록비서</button>
+      <button type="button" class="toggle gemini on" data-agent="gemini">제미나이</button>
+      <button type="button" class="toggle claude on" data-agent="claude">클로드</button>
+      <button type="button" class="toggle antigravity on" data-agent="antigravity">안티그래비티</button>
+      <button type="button" class="toggle pickle" data-agent="pickle">피클</button>
+      <button type="button" class="toggle rok" data-agent="rok">록비서</button>
       <button type="button" class="toggle click" data-agent="click">클릭</button>
       <button type="button" class="toggle butjjang" data-agent="butjjang">붓짱</button>
       <button type="button" class="toggle bird" data-agent="bird">버드</button>
-      <button type="button" class="toggle gemini" data-agent="gemini">제미나이</button>
-      <button type="button" class="toggle claude" data-agent="claude">클로드</button>
       <button type="button" class="toggle gpt" data-agent="gpt">챗지피티</button>
-      <button type="button" class="toggle antigravity" data-agent="antigravity">안티그래비티</button>
     </div>
     <div class="row" aria-label="대화 방식">
       <span class="label">방식</span>
       <button type="button" id="mode-meeting" class="mode on">🤝 전체 회의</button>
       <button type="button" class="mode one-on-one" data-agent="muse">뮤즈 1:1</button>
+      <button type="button" class="mode one-on-one" data-agent="gemini">제미나이 1:1</button>
+      <button type="button" class="mode one-on-one" data-agent="claude">클로드 1:1</button>
+      <button type="button" class="mode one-on-one" data-agent="antigravity">안티그래비티 1:1</button>
       <button type="button" class="mode one-on-one" data-agent="pickle">피클 1:1</button>
       <button type="button" class="mode one-on-one" data-agent="rok">록비서 1:1</button>
       <button type="button" class="mode one-on-one" data-agent="click">클릭 1:1</button>
       <button type="button" class="mode one-on-one" data-agent="butjjang">붓짱 1:1</button>
       <button type="button" class="mode one-on-one" data-agent="bird">버드 1:1</button>
-      <button type="button" class="mode one-on-one" data-agent="gemini">제미나이 1:1</button>
-      <button type="button" class="mode one-on-one" data-agent="claude">클로드 1:1</button>
       <button type="button" class="mode one-on-one" data-agent="gpt">챗지피티 1:1</button>
-      <button type="button" class="mode one-on-one" data-agent="antigravity">안티그래비티 1:1</button>
     </div>
     <div class="row" id="discussion-row" aria-label="회의 방식">
       <span class="label">토론</span>
@@ -184,6 +190,6 @@
   </footer>
 </div>
 
-<script src="app.js?v=20261214a"></script>
+<script src="app.js?v=20261224a"></script>
 </body>
 </html>
