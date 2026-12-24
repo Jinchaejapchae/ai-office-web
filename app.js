@@ -597,6 +597,7 @@ $("#composer").addEventListener("submit", async (event) => {
     if (!participants.length) { setStatus("참가 비서를 한 명 이상 선택하세요."); return; }
     payload = { message, participants, mode: discussionMode,
                 meeting_turns: meetingTurns, target: null,
+                mention_only: true,
                 meeting_id: activeMeetingId,
                 // 진행 중 회의 개입에는 안건을 새로 붙이지 않는다
                 agenda_id: activeMeetingId ? null : selectedAgendaId };
