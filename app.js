@@ -74,10 +74,13 @@ async function onGoogleCredential(response) {
 }
 
 window.addEventListener("load", () => {
-  $$(".pill").forEach((p) =>
-    p.classList.toggle("on", Number(p.dataset.turns) === meetingTurns));
-  $$(".discuss").forEach((b) =>
-    b.classList.toggle("on", b.dataset.discuss === discussionMode));
+  $$('input[name="meeting-turns"]').forEach((el) => {
+    el.checked = Number(el.value) === meetingTurns;
+  });
+  $$('input[name="discuss-mode"]').forEach((el) => {
+    el.checked = el.value === discussionMode;
+  });
+  updateSettingsBadge();
   if (sessionToken) { showRoom(""); return; }
   const init = () => {
     if (!window.google?.accounts?.id) { setTimeout(init, 300); return; }
@@ -93,42 +96,80 @@ window.addEventListener("load", () => {
 
 $("#logout").addEventListener("click", logout);
 
-// ------------------------------------------------------------------ 컨트롤
+// ------------------------------------------------------------------ 설정 메뉴 (체크리스트 다이얼로그)
 
-$$(".toggle").forEach((btn) =>
-  btn.addEventListener("click", () => btn.classList.toggle("on")));
+const settingsDialog = $("#settings-dialog");
 
-$("#mode-meeting").addEventListener("click", () => {
-  mode = "meeting"; oneOnOneTarget = null;
-  $$(".mode").forEach((b) => b.classList.toggle("on", b.id === "mode-meeting"));
-  $("#turn-row").style.display = "";
-  $("#discussion-row").style.display = "";
+$("#settings-btn").addEventListener("click", () => {
+  settingsDialog.showModal();
 });
 
-$$(".one-on-one").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    mode = "one-on-one"; oneOnOneTarget = btn.dataset.agent;
-    $$(".mode").forEach((b) => b.classList.toggle("on", b === btn));
-    $("#turn-row").style.display = "none";
-    $("#discussion-row").style.display = "none";
+// Fallback for browsers without <dialog closedby="any"> support (e.g. Safari)
+if (!("closedBy" in HTMLDialogElement.prototype)) {
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  settingsDialog.addEventListener("pointerdown", (e) => {
+    pressedOutside = outside(e, settingsDialog);
+  });
+  settingsDialog.addEventListener("pointerup", (e) => {
+    if (pressedOutside && outside(e, settingsDialog)) settingsDialog.close();
+  });
+}
+
+function updateSettingsBadge() {
+  const btn = $("#settings-btn");
+  if (!btn) return;
+  const modeText = mode === "one-on-one" && oneOnOneTarget
+    ? `${NAMES[oneOnOneTarget] || oneOnOneTarget} 1:1`
+    : `전체 회의 (${selectedParticipants().length}명 · ${discussionMode === "free" ? "자유 토론" : "순서제"} · ${meetingTurns}턴)`;
+  btn.title = `회의 설정 — ${modeText}`;
+  btn.setAttribute("aria-label", `회의 설정 (${modeText})`);
+}
+
+$$(".participant-check").forEach((input) =>
+  input.addEventListener("change", updateSettingsBadge));
+
+$$('input[name="chat-mode"]').forEach((input) =>
+  input.addEventListener("change", () => {
+    if (!input.checked) return;
+    if (input.value === "meeting") {
+      mode = "meeting";
+      oneOnOneTarget = null;
+      $("#participant-row").hidden = false;
+      $("#turn-row").hidden = false;
+      $("#discussion-row").hidden = false;
+    } else {
+      mode = "one-on-one";
+      oneOnOneTarget = input.value;
+      $("#participant-row").hidden = true;
+      $("#turn-row").hidden = true;
+      $("#discussion-row").hidden = true;
+    }
+    updateSettingsBadge();
   }));
 
-$$(".pill").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    meetingTurns = Number(btn.dataset.turns);
+$$('input[name="meeting-turns"]').forEach((input) =>
+  input.addEventListener("change", () => {
+    if (!input.checked) return;
+    meetingTurns = Number(input.value);
     sessionStorage.setItem("ai-office-turns", meetingTurns);
-    $$(".pill").forEach((p) => p.classList.toggle("on", p === btn));
+    updateSettingsBadge();
   }));
 
-$$(".discuss").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    discussionMode = btn.dataset.discuss;
+$$('input[name="discuss-mode"]').forEach((input) =>
+  input.addEventListener("change", () => {
+    if (!input.checked) return;
+    discussionMode = input.value;
     sessionStorage.setItem("ai-office-discuss", discussionMode);
-    $$(".discuss").forEach((b) => b.classList.toggle("on", b === btn));
+    updateSettingsBadge();
   }));
 
 $("#end-btn").addEventListener("click", async () => {
   if (!activeMeetingId) return;
+  settingsDialog.close();
   try {
     await api("/api/chat/end", {
       method: "POST",
@@ -140,6 +181,7 @@ $("#end-btn").addEventListener("click", async () => {
 
 $("#extend-btn").addEventListener("click", async () => {
   if (!activeMeetingId) return;
+  settingsDialog.close();
   try {
     await api("/api/chat/extend", {
       method: "POST",
@@ -149,8 +191,12 @@ $("#extend-btn").addEventListener("click", async () => {
   } catch (err) { setStatus(err.message); }
 });
 
+for (const id of ["#save-btn", "#summarize-btn", "#clear-btn"]) {
+  $(id)?.addEventListener("click", () => settingsDialog.close());
+}
+
 function selectedParticipants() {
-  return $$(".toggle.on").map((b) => b.dataset.agent);
+  return $$(".participant-check:checked").map((el) => el.value);
 }
 
 // ------------------------------------------------------------------ 피드
@@ -686,30 +732,15 @@ $("#briefing-toggle").addEventListener("click", () => {
   const collapsed = grid.hidden = !grid.hidden;
   $("#briefing-toggle").setAttribute("aria-expanded", String(!collapsed));
   $("#briefing-arrow").textContent = collapsed ? "▸" : "▾";
-  sessionStorage.setItem("ai-office-briefing-collapsed", collapsed ? "1" : "");
+  sessionStorage.setItem("ai-office-briefing-collapsed", collapsed ? "1" : "0");
 });
 
-// 모바일은 기본 접힘(대화부터 보이게), 사용자가 펼친 적 있으면 그 선택 유지
-const briefingPref = sessionStorage.getItem("ai-office-briefing-collapsed");
-if (briefingPref === "1" || (briefingPref === null && window.matchMedia("(max-width: 640px)").matches)) {
-  $("#briefing-grid").hidden = true;
-  $("#briefing-toggle").setAttribute("aria-expanded", "false");
-  $("#briefing-arrow").textContent = "▸";
+// 기본 접힘(대화창 최대 확보), 사용자가 펼친 적 있으면 그 선택 유지
+if (sessionStorage.getItem("ai-office-briefing-collapsed") === "0") {
+  $("#briefing-grid").hidden = false;
+  $("#briefing-toggle").setAttribute("aria-expanded", "true");
+  $("#briefing-arrow").textContent = "▾";
 }
-
-// 설정 패널(참가·방식·토론·상한·기록) 숨기기: 기본 보이기, 숨기면 선택 유지
-function setControlsHidden(hidden) {
-  $("#controls").hidden = hidden;
-  $("#controls-toggle").setAttribute("aria-expanded", String(!hidden));
-  $("#controls-toggle").firstChild.textContent = hidden ? "⚙️ 설정 보이기 " : "⚙️ 설정 숨기기 ";
-  $("#controls-arrow").textContent = hidden ? "▸" : "▾";
-}
-$("#controls-toggle").addEventListener("click", () => {
-  const hidden = !$("#controls").hidden;
-  setControlsHidden(hidden);
-  localStorage.setItem("ai-office-controls-hidden", hidden ? "1" : "");
-});
-if (localStorage.getItem("ai-office-controls-hidden") === "1") setControlsHidden(true);
 
 // ------------------------------------------------------------------ 기록 (저장·요약·비우기)
 
@@ -931,7 +962,7 @@ function conclusionFeedCard(item) {
 const AGENDA_STATUS = { waiting: "대기", active: "진행", done: "완료" };
 const AGENDA_NEXT = { waiting: "active", active: "done", done: "waiting" };
 
-// 안건 접기: 모바일은 기본 접힘(대화창 확보), 펼침/접힘 선택은 기기에 유지
+// 안건 접기: 기본 접힘(대화창 최대 확보), 사용자가 펼친 적 있으면 그 선택 유지
 function setAgendaCollapsed(collapsed) {
   $("#agenda-body").hidden = collapsed;
   $("#agenda-toggle").setAttribute("aria-expanded", String(!collapsed));
@@ -942,11 +973,8 @@ $("#agenda-toggle").addEventListener("click", () => {
   setAgendaCollapsed(collapsed);
   localStorage.setItem("ai-office-agenda-collapsed", collapsed ? "1" : "0");
 });
-const agendaPref = localStorage.getItem("ai-office-agenda-collapsed");
-if (agendaPref === "1" ||
-    (agendaPref === null &&
-     window.matchMedia("(max-width: 640px)").matches)) {
-  setAgendaCollapsed(true);
+if (localStorage.getItem("ai-office-agenda-collapsed") === "0") {
+  setAgendaCollapsed(false);
 }
 
 function renderAgendas(agendas) {
