@@ -109,9 +109,14 @@ button.mode.on, button.pill.on { background: var(--navy); color: #fff; border-co
 header, #briefing, #controls, #status-line, #composer { flex: none; }
 #feed { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 12px; -webkit-overflow-scrolling: touch; }
 .msg { display: flex; margin: 10px 0; }
+.msg > div {
+  display: flex; flex-direction: column; align-items: flex-start;
+  min-width: 0; max-width: 84%;
+}
 .msg.web { justify-content: flex-end; }
+.msg.web > div { align-items: flex-end; }
 .bubble {
-  max-width: 78%; padding: 10px 14px; border-radius: var(--radius-md);
+  max-width: 100%; width: fit-content; padding: 10px 14px; border-radius: var(--radius-md);
   line-height: 1.55; font-size: 15px; white-space: pre-wrap; word-break: break-word;
   box-shadow: 0 1px 2px rgba(15,22,45,.04);
 }
@@ -126,11 +131,18 @@ header, #briefing, #controls, #status-line, #composer { flex: none; }
 .msg.claude .bubble   { background: var(--peach); border: 1px solid var(--coral); border-bottom-left-radius: 4px; }
 .msg.gpt .bubble      { background: var(--line); border-bottom-left-radius: 4px; }
 .msg.antigravity .bubble { background: var(--sky); border: 1px solid var(--navy-2); border-bottom-left-radius: 4px; }
-.msg .meta { font-size: 12px; color: var(--muted); margin: 0 6px 3px; font-weight: 600; }
-.msg.web .meta { text-align: right; }
+.msg .meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px;
+  max-width: 100%; font-size: 12.5px; color: var(--muted);
+  margin: 0 6px 4px; font-weight: 600; line-height: 1.3;
+}
+.msg.web .meta { justify-content: flex-end; }
+.agent-name {
+  white-space: nowrap; flex-shrink: 0; color: var(--navy); font-weight: 700;
+}
 .msg-time {
   font-size: 11px; font-weight: 500; color: var(--muted);
-  margin-left: 6px; opacity: .88;
+  opacity: .88; white-space: nowrap; flex-shrink: 0;
 }
 .date-divider { text-align: center; margin: 14px 0 8px; }
 .date-divider span {
@@ -139,7 +151,7 @@ header, #briefing, #controls, #status-line, #composer { flex: none; }
 }
 .badge {
   display: inline-block; font-size: 11px; background: rgba(20,27,60,.08);
-  border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 1px;
+  border-radius: 999px; padding: 1px 8px; white-space: nowrap; flex-shrink: 0;
 }
 .bubble.pending { color: var(--muted); font-style: italic; }
 
@@ -163,7 +175,8 @@ header, #briefing, #controls, #status-line, #composer { flex: none; }
 #send-btn:hover { background: var(--lime-deep); }
 
 @media (max-width: 480px) {
-  .bubble { max-width: 88%; font-size: 14px; }
+  .msg > div { max-width: 92%; }
+  .bubble { font-size: 14px; }
   header h1 { font-size: 17px; }
   #who { display: none; }
 }
@@ -366,7 +379,8 @@ button.tool:disabled { opacity: .45; cursor: default; }
 /* 말풍선 답글 */
 .reply-btn {
   border: none; background: none; cursor: pointer; color: var(--muted);
-  font-size: 11px; font-weight: 700; padding: 1px 4px; margin-left: 6px;
+  font-size: 11px; font-weight: 700; padding: 1px 4px;
+  white-space: nowrap; flex-shrink: 0;
 }
 .reply-btn:hover { color: var(--navy); text-decoration: underline; }
 .reply-quote {
@@ -550,12 +564,13 @@ dialog#settings-dialog::backdrop {
 .checklist-2col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .checklist-6col { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .check-item {
-  display: flex; align-items: center; gap: 8px;
-  min-height: 36px; padding: 6px 10px;
+  display: flex; align-items: center; gap: 7px;
+  min-width: 0; min-height: 36px; padding: 6px 9px;
   border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: var(--bg); font-size: 13.5px; font-weight: 600; color: var(--ink);
+  background: var(--bg); font-size: 13px; font-weight: 600; color: var(--ink);
   cursor: pointer; user-select: none;
 }
+.check-item span { white-space: nowrap; }
 .check-item.check-compact {
   justify-content: center; gap: 4px; padding: 6px 4px; font-size: 13px;
 }

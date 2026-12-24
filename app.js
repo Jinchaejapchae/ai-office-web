@@ -1,7 +1,7 @@
 "use strict";
 
 const CONFIG = window.AI_OFFICE_CONFIG;
-const NAMES = { web: "대표님", muse: "뮤즈", pickle: "피클", rok: "록비서", click: "클릭", butjjang: "붓짱", bird: "버드", gemini: "제미나이", claude: "클로드", gpt: "챗지피티", antigravity: "안티그래비티" };
+const NAMES = { web: "대표님", muse: "뮤즈", pickle: "피클", rok: "록비서", click: "클릭", butjjang: "붓짱", bird: "버드", gemini: "Gemini", claude: "Claude", gpt: "챗지피티", antigravity: "Antigravity" };
 const AVATARS = { web: "👑", muse: "🟣", pickle: "🟢", rok: "🔵", click: "🟠", butjjang: "🌸", bird: "🐦", gemini: "🔷", claude: "🧡", gpt: "🤖", antigravity: "🚀" };
 
 let sessionToken = sessionStorage.getItem("ai-office-session") || "";
@@ -376,7 +376,10 @@ function bubble(source, text, item, pending = false) {
   const inner = document.createElement("div");
   const meta = document.createElement("div");
   meta.className = "meta";
-  meta.textContent = `${AVATARS[source]} ${NAMES[source]}`;
+  const nameEl = document.createElement("span");
+  nameEl.className = "agent-name";
+  nameEl.textContent = `${AVATARS[source]} ${NAMES[source]}`;
+  meta.appendChild(nameEl);
   const timeInfo = buildTimeLabel(source, item, pending);
   if (timeInfo.text) {
     const tEl = document.createElement("time");
