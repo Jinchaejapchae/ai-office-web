@@ -11,6 +11,15 @@ let meetingTurns = 20;
 let discussionMode = sessionStorage.getItem("ai-office-discuss") || "free"; // "free" | "round"
 let activeMeetingId = null;
 let pollTimer = null;
+let feedInFlight = null;        // 진행 중인 피드 요청 (겹쳐 보내지 않기)
+let feedQueued = false;         // 요청 중에 새로고침이 또 필요해졌는지
+let pollFailures = 0;           // 연속 실패 횟수 (재시도 간격 늘리기)
+let lastFeedSig = "";           // 직전 피드 내용 — 같으면 다시 그리지 않음
+let feedPinned = true;          // 사용자가 대화창 맨 아래를 보고 있는지
+const feedNodes = new Map();    // 항목 키 → {sig, node} (바뀐 말풍선만 새로 그림)
+const ackSent = new Set();      // 이미 읽음 처리 요청을 보낸 항목
+let sending = false;            // 전송 중 (중복 전송 막기)
+let uploadsInFlight = 0;        // 업로드 중인 첨부 수
 let lastItems = [];             // 대화 저장용 최근 피드
 let replyTarget = null;         // {id, name, text} 답글 대상 말풍선
 let selectedAgendaId = null;    // 회의 시작 시 연동할 안건
@@ -21,15 +30,27 @@ let conclusionExpanded = sessionStorage.getItem("ai-office-conclusion-expanded")
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
+const API_TIMEOUT_MS = 30000;   // Render 무료 서버가 깨어나는 시간까지 고려
+
 async function api(path, options = {}) {
-  const resp = await fetch(CONFIG.RELAY_URL + path, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${sessionToken}`,
-      ...(options.headers || {}),
-    },
-  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), options.timeout || API_TIMEOUT_MS);
+  let resp;
+  try {
+    resp = await fetch(CONFIG.RELAY_URL + path, {
+      ...options,
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+        ...(options.headers || {}),
+      },
+    });
+  } catch (err) {
+    throw new Error(err.name === "AbortError" ? "서버 응답이 늦어요" : "네트워크 연결을 확인해 주세요");
+  } finally {
+    clearTimeout(timer);
+  }
   if (resp.status === 401) { logout(); throw new Error("세션 만료"); }
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));
@@ -43,15 +64,24 @@ async function api(path, options = {}) {
 function showRoom(email) {
   $("#login-gate").hidden = true;
   $("#room").hidden = false;
-  $("#who").textContent = email || "";
+  $("#who").textContent = email || sessionStorage.getItem("ai-office-email") || "";
   refreshFeed();
-  pollTimer = setInterval(refreshFeed, 5000);
 }
 
 function logout() {
   sessionToken = "";
   sessionStorage.removeItem("ai-office-session");
-  clearInterval(pollTimer);
+  sessionStorage.removeItem("ai-office-email");
+  clearTimeout(pollTimer);
+  // 다음 로그인 전까지 이전 대화가 화면(DOM)에 남지 않게 비운다
+  $("#feed").innerHTML = "";
+  feedNodes.clear();
+  ackSent.clear();
+  lastFeedSig = "";
+  lastItems = [];
+  pendingAttachments = [];
+  renderAttachBar();
+  clearReplyTarget();
   $("#room").hidden = true;
   $("#login-gate").hidden = false;
 }
@@ -67,13 +97,14 @@ async function onGoogleCredential(response) {
     const data = await resp.json();
     sessionToken = data.session_token;
     sessionStorage.setItem("ai-office-session", sessionToken);
+    if (data.email) sessionStorage.setItem("ai-office-email", data.email);
     showRoom(data.email);
   } catch (err) {
     $("#login-error").textContent = err.message;
   }
 }
 
-window.addEventListener("load", () => {
+function boot() {
   $$('input[name="meeting-turns"]').forEach((el) => {
     el.checked = Number(el.value) === meetingTurns;
   });
@@ -92,7 +123,7 @@ window.addEventListener("load", () => {
       { theme: "outline", size: "large", text: "signin_with" });
   };
   init();
-});
+}
 
 $("#logout").addEventListener("click", logout);
 
@@ -209,37 +240,87 @@ function selectedParticipants() {
 
 function setStatus(text) { $("#status-line").textContent = text; }
 
-function renderFeed(data) {
-  lastItems = data.items || [];
-  renderBriefing(data);
-  renderConclusion(data);
-  renderAgendas(data.agendas || []);
-  const feed = $("#feed");
-  const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
-  feed.innerHTML = "";
+let itemsById = new Map();
 
+function feedItemNode(item) {
+  if (item.kind === "conclusion") return conclusionFeedCard(item);
+  if (item.kind === "summary") return summaryCard(item);
+  if (item.source === "web") return bubble("web", item.message, item);
+  if (item.passed) return passBadge(item.source, item);
+  if (item.reply || (item.attachments || []).length) {
+    return bubble(item.source, item.reply || "", item);
+  }
+  if (item.status === "pending") {
+    return bubble(item.source, "답변을 준비하고 있어요…", item, true);
+  }
+  return null;
+}
+
+// 바뀐 항목만 새 노드로 만들고 나머지는 그대로 둔다.
+// 5초마다 전부 지우고 다시 그리면 재생 중인 영상이 멈추고, 사진이 깜빡이고,
+// 글을 드래그해 고르던 것이 풀리고, 화면 읽기 프로그램이 대화 전체를 다시 읽는다.
+function syncFeedNodes(feed, items) {
+  const wanted = [];
+  const used = new Set();
   let lastDayKey = "";
-  for (const item of data.items) {
+  items.forEach((item, idx) => {
     const refIso = item.replied_at || item.created_at;
     const dayKey = fmtDayKey(refIso);
     if (dayKey && dayKey !== lastDayKey) {
       lastDayKey = dayKey;
-      feed.appendChild(dateDivider(refIso));
+      const key = `day:${dayKey}`;
+      let entry = feedNodes.get(key);
+      if (!entry) { entry = { sig: "", node: dateDivider(refIso) }; feedNodes.set(key, entry); }
+      used.add(key);
+      wanted.push(entry.node);
     }
-    if (item.kind === "conclusion") {
-      feed.appendChild(conclusionFeedCard(item));
-    } else if (item.kind === "summary") {
-      feed.appendChild(summaryCard(item));
-    } else if (item.source === "web") {
-      feed.appendChild(bubble("web", item.message, item));
-    } else if (item.passed) {
-      feed.appendChild(passBadge(item.source, item));
-    } else if (item.reply || (item.attachments || []).length) {
-      feed.appendChild(bubble(item.source, item.reply || "", item));
-    } else if (item.status === "pending") {
-      feed.appendChild(bubble(item.source, "답변을 준비하고 있어요…", item, true));
+    const key = `item:${item.kind || ""}:${item.id ?? `i${idx}`}`;
+    const original = item.reply_to ? itemsById.get(item.reply_to) : null;
+    const sig = JSON.stringify(item) + (original && !item.reply_quote
+      ? "|" + (original.message || original.reply || "") : "");
+    let entry = feedNodes.get(key);
+    if (!entry || entry.sig !== sig) {
+      const node = feedItemNode(item);
+      entry = node ? { sig, node } : null;
+      if (entry) feedNodes.set(key, entry); else feedNodes.delete(key);
     }
+    if (!entry) return;
+    used.add(key);
+    wanted.push(entry.node);
+  });
+  for (const key of [...feedNodes.keys()]) {
+    if (!used.has(key)) feedNodes.delete(key);
   }
+  let cur = feed.firstChild;
+  for (const node of wanted) {
+    if (node === cur) { cur = cur.nextSibling; continue; }
+    feed.insertBefore(node, cur);
+  }
+  while (cur) { const next = cur.nextSibling; cur.remove(); cur = next; }
+}
+
+function feedNearBottom(feed = $("#feed")) {
+  return feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+}
+
+function scrollFeedToBottomIfPinned() {
+  if (!feedPinned) return;
+  const feed = $("#feed");
+  feed.scrollTop = feed.scrollHeight;
+}
+
+$("#feed").addEventListener("scroll", () => { feedPinned = feedNearBottom(); },
+  { passive: true });
+
+function renderFeed(data) {
+  const items = data.items || [];
+  lastItems = items;
+  itemsById = new Map(items.map((i) => [i.id, i]));
+  renderBriefing(data);
+  renderConclusion(data);
+  renderAgendas(data.agendas || []);
+  const feed = $("#feed");
+  syncFeedNodes(feed, items);
 
   const active = data.active_meetings || [];
   activeMeetingId = active.length ? active[active.length - 1].meeting_id : null;
@@ -248,10 +329,10 @@ function renderFeed(data) {
   $("#end-btn").hidden = !activeMeetingId;
   if (active.length) {
     const m = active[active.length - 1];
-    const names = m.participants.map((p) => NAMES[p]).join(" · ");
+    const names = (m.participants || []).map((p) => NAMES[p] || p).join(" · ");
     if (m.mode === "free") {
-      const queue = (m.claim_queue || []).map((p) => `✋ ${NAMES[p]}`).join(" → ");
-      const mentioned = (m.mentioned || []).map((p) => `@${NAMES[p]}`).join(" ");
+      const queue = (m.claim_queue || []).map((p) => `✋ ${NAMES[p] || p}`).join(" → ");
+      const mentioned = (m.mentioned || []).map((p) => `@${NAMES[p] || p}`).join(" ");
       let state = queue ? `발언 큐: ${queue}` :
         (mentioned ? `${mentioned} 지목 대기 중` : "손들기 대기 중");
       setStatus(`💬 자유 토론 (${names}, 발언 ${m.speech_count || 0}/${m.meeting_turns}) — ${state}`);
@@ -261,13 +342,18 @@ function renderFeed(data) {
   } else {
     setStatus("");
   }
-  if (nearBottom) feed.scrollTop = feed.scrollHeight;
+  scrollFeedToBottomIfPinned();
+}
 
-  const unacked = data.items.filter((i) => !i.acked && i.status === "done").map((i) => i.id);
-  if (unacked.length) {
-    api("/api/chat/ack", { method: "POST", body: JSON.stringify({ ids: unacked }) })
-      .catch(() => {});
-  }
+// 읽음 처리: 같은 항목을 5초마다 다시 보내지 않고, 실패하면 다음에 다시 보낸다
+function ackItems(items) {
+  const ids = items
+    .filter((i) => !i.acked && i.status === "done" && !ackSent.has(i.id))
+    .map((i) => i.id);
+  if (!ids.length) return;
+  ids.forEach((id) => ackSent.add(id));
+  api("/api/chat/ack", { method: "POST", body: JSON.stringify({ ids }) })
+    .catch(() => ids.forEach((id) => ackSent.delete(id)));
 }
 
 const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
@@ -330,7 +416,7 @@ function buildTimeLabel(source, item, pending) {
 function quoteBlock(item) {
   const quote = item.reply_quote ||
     (item.reply_to ? (() => {
-      const original = lastItems.find((i) => i.id === item.reply_to);
+      const original = itemsById.get(item.reply_to);
       if (!original) return null;
       const text = original.source === "web" ? original.message
         : (original.reply || "");
@@ -424,20 +510,69 @@ function passBadge(source, item) {
   return wrap;
 }
 
+// 한글 뒤에는 \b(단어 경계)가 생기지 않아 "@뮤즈 " 같은 한글 멘션이 강조되지 않던 문제를
+// 영문·숫자가 뒤따르지 않을 때만 끊는 방식으로 바꿨다.
 function highlightMentions(text) {
   const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return esc.replace(/@(전체|모두|all|뮤즈|피클|록비서|클릭|붓짱|버드|제미나이|클로드|챗지피티|안티그래비티|안티|muse|pickle|rok|click|butjjang|bird|gemini|claude|gpt|chatgpt|antigravity)\b/gi,
+  return esc.replace(/@(전체|모두|all|뮤즈|피클|록비서|클릭|붓짱|버드|제미나이|클로드|챗지피티|안티그래비티|안티|muse|pickle|rok|click|butjjang|bird|gemini|claude|gpt|chatgpt|antigravity)(?![A-Za-z0-9_])/gi,
     '<mark class="mention">@$1</mark>');
 }
 
-async function refreshFeed() {
-  if (!sessionToken) return;
+const POLL_MS = 5000;
+const POLL_MAX_MS = 30000;
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  // 탭이 안 보이면 멈췄다가 다시 보일 때 바로 새로고침한다 (배터리·데이터·서버 부담 절약)
+  if (!sessionToken || document.hidden) return;
+  const delay = Math.min(POLL_MAX_MS, POLL_MS * 2 ** pollFailures);
+  pollTimer = setTimeout(refreshFeed, delay);
+}
+
+async function loadFeed() {
   try {
-    renderFeed(await api("/api/chat/feed"));
+    const data = await api("/api/chat/feed");
+    if (!sessionToken) return;
+    const wasFailing = pollFailures > 0;
+    pollFailures = 0;
+    const sig = JSON.stringify(data);
+    if (sig !== lastFeedSig || wasFailing) {
+      lastFeedSig = sig;
+      renderFeed(data);
+    }
+    ackItems(data.items || []);
   } catch (err) {
-    if (err.message !== "세션 만료") setStatus("연결 확인 중… " + err.message);
+    if (err.message === "세션 만료") return;
+    pollFailures = Math.min(pollFailures + 1, 3);
+    setStatus("연결 확인 중… " + err.message);
   }
 }
+
+// 요청이 겹치지 않게 한 번에 하나만 보낸다. 도중에 또 불리면 끝난 뒤 한 번 더 받는다.
+async function refreshFeed() {
+  if (!sessionToken) return;
+  if (feedInFlight) { feedQueued = true; return feedInFlight; }
+  clearTimeout(pollTimer);
+  feedInFlight = loadFeed();
+  try {
+    await feedInFlight;
+  } finally {
+    feedInFlight = null;
+    if (feedQueued && sessionToken) {
+      feedQueued = false;
+      refreshFeed();
+    } else {
+      schedulePoll();
+    }
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!sessionToken) return;
+  if (document.hidden) clearTimeout(pollTimer);
+  else refreshFeed();
+});
+window.addEventListener("online", () => { pollFailures = 0; refreshFeed(); });
 
 // ------------------------------------------------------------------ 첨부 파일
 
@@ -470,7 +605,10 @@ function attachmentBlock(item) {
       img.src = url;
       img.alt = meta.filename;
       img.loading = "lazy";
+      img.decoding = "async";
       img.className = "attach-image";
+      // 사진이 늦게 뜨며 높이가 늘어도 맨 아래를 보던 중이면 계속 맨 아래에 붙여 둔다
+      img.addEventListener("load", scrollFeedToBottomIfPinned, { once: true });
       link.appendChild(img);
       wrap.appendChild(link);
     } else if (meta.kind === "video") {
@@ -479,6 +617,7 @@ function attachmentBlock(item) {
       video.controls = true;
       video.preload = "metadata";
       video.className = "attach-video";
+      video.addEventListener("loadedmetadata", scrollFeedToBottomIfPinned, { once: true });
       wrap.appendChild(video);
     } else {
       const link = document.createElement("a");
@@ -514,7 +653,25 @@ function renderAttachBar() {
   }
 }
 
+function updateSendState() {
+  const btn = $("#send-btn");
+  btn.disabled = sending || uploadsInFlight > 0;
+  btn.textContent = uploadsInFlight > 0 ? "업로드 중" : sending ? "보내는 중" : "보내기";
+}
+
 async function uploadFiles(files) {
+  uploadsInFlight++;
+  updateSendState();
+  try {
+    await uploadFilesInner(files);
+  } finally {
+    uploadsInFlight--;
+    updateSendState();
+  }
+  $("#input").focus();
+}
+
+async function uploadFilesInner(files) {
   for (const file of files) {
     const kind = attachKind(file);
     const limit = ATTACH_LIMITS[kind];
@@ -546,7 +703,6 @@ async function uploadFiles(files) {
       setStatus(err.message);
     }
   }
-  $("#input").focus();
 }
 
 $("#attach-btn").addEventListener("click", () => $("#file-input").click());
@@ -584,6 +740,8 @@ $("#input").addEventListener("paste", (event) => {
 
 $("#composer").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (sending) return;
+  if (uploadsInFlight > 0) { setStatus("첨부 업로드가 끝나면 보낼 수 있어요."); return; }
   const input = $("#input");
   const message = input.value.trim();
   if (!message && !pendingAttachments.length) return;
@@ -608,16 +766,23 @@ $("#composer").addEventListener("submit", async (event) => {
   }
 
   input.value = "";
+  sending = true;
+  updateSendState();
   try {
     await api("/api/chat/send", { method: "POST", body: JSON.stringify(payload) });
     clearReplyTarget();
     pendingAttachments = [];
     renderAttachBar();
     if (payload.agenda_id) selectedAgendaId = null;
+    feedPinned = true;  // 내가 보낸 말은 바로 보이게
     refreshFeed();
   } catch (err) {
-    input.value = message;
+    // 전송 중에 새로 입력한 글이 있으면 덮어쓰지 않는다
+    if (!input.value) input.value = message;
     setStatus(err.message);
+  } finally {
+    sending = false;
+    updateSendState();
   }
 });
 
@@ -1150,3 +1315,5 @@ $("#agenda-form").addEventListener("submit", async (event) => {
     setStatus("안건을 추가했어요.");
   } catch (err) { setStatus(err.message); }
 });
+
+boot();

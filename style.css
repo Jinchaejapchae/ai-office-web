@@ -615,3 +615,11 @@ dialog#settings-dialog::backdrop {
 .mention-opt.active, .mention-opt:hover {
   background: var(--navy); color: #fff; border-color: var(--navy);
 }
+
+/* 전송·업로드 중에는 보내기 버튼을 잠가 두 번 보내지 않게 */
+#send-btn:disabled { opacity: .6; cursor: default; }
+
+/* 아이폰은 16px보다 작은 입력창을 누르면 화면을 확대한다. 터치 기기에서만 16px로 맞춘다. */
+@media (pointer: coarse) {
+  #input, #agenda-input { font-size: 16px; }
+}
