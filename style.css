@@ -182,13 +182,13 @@ mark.mention {
   font-weight: 700; color: var(--navy);
 }
 
-/* 참가자 9명: 토글·1:1 행은 가로 스크롤로 한 줄 유지 */
-#participant-row, #controls .row:nth-child(2) {
+/* 참가자 행(demo.html 전용): 토글·1:1 행은 가로 스크롤로 한 줄 유지 */
+#controls #participant-row, #controls .row:nth-child(2) {
   flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
   -webkit-overflow-scrolling: touch; padding-bottom: 6px;
 }
-#participant-row::-webkit-scrollbar, #controls .row:nth-child(2)::-webkit-scrollbar { display: none; }
-#participant-row button, #controls .row:nth-child(2) button { flex: none; }
+#controls #participant-row::-webkit-scrollbar, #controls .row:nth-child(2)::-webkit-scrollbar { display: none; }
+#controls #participant-row button, #controls .row:nth-child(2) button { flex: none; }
 @media (max-width: 480px) {
   button.toggle, button.mode { padding: 5px 10px; font-size: 12px; }
 }
@@ -490,8 +490,8 @@ h1 .title-logos img { width: 26px; height: 26px; display: block; }
 
 /* 회의 설정 체크리스트 다이얼로그 */
 dialog#settings-dialog {
-  width: min(440px, calc(100vw - 24px));
-  max-height: min(86dvh, 720px);
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(86dvh, 640px);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -515,7 +515,7 @@ dialog#settings-dialog::backdrop {
 }
 .settings-header {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 18px; background: var(--navy); color: #fff; flex: none;
+  padding: 12px 16px; background: var(--navy); color: #fff; flex: 0 0 auto;
 }
 .settings-header h1 {
   margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.02em;
@@ -527,39 +527,55 @@ dialog#settings-dialog::backdrop {
 }
 .dialog-close:hover { border-color: var(--lime); color: var(--lime); }
 .settings-body {
-  padding: 14px 16px; overflow-y: auto; flex: 1; min-height: 0;
-  display: flex; flex-direction: column; gap: 14px;
+  display: block;
+  padding: 14px 16px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }
-.setting-group {
-  margin: 0; padding: 0; border: none;
+.setting-group { margin: 0; padding: 0; }
+.setting-group + .setting-group {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
-.setting-group legend {
-  font-size: 12.5px; font-weight: 800; color: var(--muted);
-  margin-bottom: 8px; padding: 0;
+.setting-label {
+  font-size: 12px; font-weight: 800; color: var(--muted);
+  margin: 0 0 8px; letter-spacing: -0.01em;
 }
-.checklist {
-  display: grid; gap: 6px;
-}
+.checklist { display: grid; gap: 6px; }
 .checklist-2col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.checklist-3col { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.checklist-6col { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .check-item {
   display: flex; align-items: center; gap: 8px;
-  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  min-height: 36px; padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
   background: var(--bg); font-size: 13.5px; font-weight: 600; color: var(--ink);
   cursor: pointer; user-select: none;
 }
+.check-item.check-compact {
+  justify-content: center; gap: 4px; padding: 6px 4px; font-size: 13px;
+}
 .check-item input {
-  width: 16px; height: 16px; margin: 0; accent-color: var(--navy); flex: none;
+  width: 15px; height: 15px; margin: 0; accent-color: var(--navy); flex: none;
 }
 .check-item:has(input:checked) {
   background: var(--cream); border-color: var(--navy); color: var(--navy);
 }
+.more-agents { margin-top: 8px; }
+.more-agents summary {
+  font-size: 12px; font-weight: 700; color: var(--muted);
+  cursor: pointer; user-select: none; padding: 2px 0;
+}
+.more-agents[open] summary { margin-bottom: 6px; color: var(--navy); }
 .setting-actions {
-  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;
 }
 .settings-footer {
-  padding: 10px 16px 14px; border-top: 1px solid var(--line); background: #fff; flex: none;
+  padding: 10px 16px 12px; border-top: 1px solid var(--line); background: #fff; flex: 0 0 auto;
 }
 .dialog-done {
   width: 100%; border: none; background: var(--navy); color: #fff;
@@ -567,3 +583,6 @@ dialog#settings-dialog::backdrop {
   cursor: pointer;
 }
 .dialog-done:hover { background: var(--navy-2); }
+@media (max-width: 380px) {
+  .checklist-6col { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

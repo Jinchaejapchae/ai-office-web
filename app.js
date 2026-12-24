@@ -135,19 +135,25 @@ $$(".participant-check").forEach((input) =>
 $$('input[name="chat-mode"]').forEach((input) =>
   input.addEventListener("change", () => {
     if (!input.checked) return;
-    if (input.value === "meeting") {
-      mode = "meeting";
+    const isMeeting = input.value === "meeting";
+    mode = isMeeting ? "meeting" : "one-on-one";
+    if (isMeeting) {
       oneOnOneTarget = null;
-      $("#participant-row").hidden = false;
-      $("#turn-row").hidden = false;
-      $("#discussion-row").hidden = false;
     } else {
-      mode = "one-on-one";
-      oneOnOneTarget = input.value;
-      $("#participant-row").hidden = true;
-      $("#turn-row").hidden = true;
-      $("#discussion-row").hidden = true;
+      const picked = $('input[name="one-on-one-agent"]:checked');
+      oneOnOneTarget = picked ? picked.value : "muse";
     }
+    $("#one-on-one-row").hidden = isMeeting;
+    $("#participant-row").hidden = !isMeeting;
+    $("#turn-row").hidden = !isMeeting;
+    $("#discussion-row").hidden = !isMeeting;
+    updateSettingsBadge();
+  }));
+
+$$('input[name="one-on-one-agent"]').forEach((input) =>
+  input.addEventListener("change", () => {
+    if (!input.checked) return;
+    oneOnOneTarget = input.value;
     updateSettingsBadge();
   }));
 
