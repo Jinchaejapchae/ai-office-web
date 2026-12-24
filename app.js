@@ -1492,4 +1492,31 @@ $("#session-form").addEventListener("submit", async (event) => {
   }
 });
 
+// ------------------------------------------------------------------ 새 버전 알림
+// GitHub Pages는 index.html을 브라우저에 최대 10분 캐시한다. 그래서 배포 직후 새로고침해도
+// 옛 화면이 뜰 수 있다. 가끔 캐시를 건너뛴 index.html을 받아 app.js 버전이 바뀌었으면 알려 준다.
+
+const APP_VERSION = (document.currentScript?.src.match(/[?&]v=([^&#]+)/) || [])[1] || "";
+const UPDATE_CHECK_MS = 5 * 60 * 1000;
+let lastUpdateCheck = 0;
+
+async function checkForUpdate() {
+  if (!APP_VERSION || !$("#update-bar").hidden) return;
+  if (Date.now() - lastUpdateCheck < 60 * 1000) return;
+  lastUpdateCheck = Date.now();
+  try {
+    const url = new URL("index.html", location.href);
+    url.searchParams.set("check", String(Date.now()));
+    const resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) return;
+    const live = ((await resp.text()).match(/app\.js\?v=([^"'&#\s]+)/) || [])[1];
+    if (live && live !== APP_VERSION) $("#update-bar").hidden = false;
+  } catch { /* 오프라인이면 다음에 다시 */ }
+}
+
+$("#update-reload").addEventListener("click", () => location.reload());
+setInterval(() => { if (!document.hidden) checkForUpdate(); }, UPDATE_CHECK_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
+checkForUpdate();
+
 boot();
