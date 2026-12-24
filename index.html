@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=20261224h">
+<link rel="stylesheet" href="style.css?v=20261224i">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="config.js?v=20261213k"></script>
 </head>
@@ -115,6 +115,10 @@
 
   <main id="feed" aria-live="polite"></main>
   <p id="status-line"></p>
+  <div id="update-bar" role="status" hidden>
+    <span>새 버전이 나왔어요.</span>
+    <button type="button" id="update-reload">새로고침</button>
+  </div>
 
   <div id="reply-bar" hidden>
     <span id="reply-bar-text"></span>
@@ -254,6 +258,6 @@
   </div>
 </dialog>
 
-<script src="app.js?v=20261224h"></script>
+<script src="app.js?v=20261224i"></script>
 </body>
 </html>

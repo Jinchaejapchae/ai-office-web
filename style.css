@@ -687,3 +687,14 @@ dialog#session-panel::backdrop { background: rgba(14, 18, 32, 0.35); }
 #session-feed .reply-btn { display: none; }
 #session-feed .msg > div { max-width: 92%; }
 @media (pointer: coarse) { #session-title { font-size: 16px; } }
+
+/* 새 버전 알림 */
+#update-bar {
+  flex: none; display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 6px 12px; background: var(--lime); color: var(--navy);
+  font-size: 13px; font-weight: 700;
+}
+#update-reload {
+  border: 0; background: var(--navy); color: #fff; border-radius: 999px;
+  padding: 4px 12px; font-size: 12px; font-weight: 800; cursor: pointer; font-family: inherit;
+}
