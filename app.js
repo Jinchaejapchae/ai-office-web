@@ -166,7 +166,14 @@ function renderFeed(data) {
   const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
   feed.innerHTML = "";
 
+  let lastDayKey = "";
   for (const item of data.items) {
+    const refIso = item.replied_at || item.created_at;
+    const dayKey = fmtDayKey(refIso);
+    if (dayKey && dayKey !== lastDayKey) {
+      lastDayKey = dayKey;
+      feed.appendChild(dateDivider(refIso));
+    }
     if (item.kind === "conclusion") {
       feed.appendChild(conclusionFeedCard(item));
     } else if (item.kind === "summary") {
@@ -174,7 +181,7 @@ function renderFeed(data) {
     } else if (item.source === "web") {
       feed.appendChild(bubble("web", item.message, item));
     } else if (item.passed) {
-      feed.appendChild(passBadge(item.source));
+      feed.appendChild(passBadge(item.source, item));
     } else if (item.reply || (item.attachments || []).length) {
       feed.appendChild(bubble(item.source, item.reply || "", item));
     } else if (item.status === "pending") {
@@ -208,6 +215,63 @@ function renderFeed(data) {
     api("/api/chat/ack", { method: "POST", body: JSON.stringify({ ids: unacked }) })
       .catch(() => {});
   }
+}
+
+const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
+
+function fmtDayKey(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function fmtShortTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function dateDivider(iso) {
+  const d = new Date(iso);
+  const el = document.createElement("div");
+  el.className = "date-divider";
+  const span = document.createElement("span");
+  span.textContent = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAYS_KO[d.getDay()]})`;
+  el.appendChild(span);
+  return el;
+}
+
+function buildTimeLabel(source, item, pending) {
+  const createdShort = fmtShortTime(item.created_at);
+  const repliedShort = fmtShortTime(item.replied_at);
+  if (source === "web") {
+    return {
+      text: createdShort ? `보냄 ${createdShort}` : "",
+      title: item.created_at ? `보낸 시각: ${fmtTime(item.created_at)}` : "",
+    };
+  }
+  if (pending) {
+    return {
+      text: createdShort ? `시작 ${createdShort}` : "",
+      title: item.created_at ? `작업 시작(요청) 시각: ${fmtTime(item.created_at)}` : "",
+    };
+  }
+  if (createdShort && repliedShort && createdShort !== repliedShort) {
+    return {
+      text: `시작 ${createdShort} → 완료 ${repliedShort}`,
+      title: `작업 시작: ${fmtTime(item.created_at)} / 완료: ${fmtTime(item.replied_at)}`,
+    };
+  }
+  const doneIso = item.replied_at || item.created_at;
+  const doneShort = repliedShort || createdShort;
+  return {
+    text: doneShort,
+    title: doneIso ? `시각: ${fmtTime(doneIso)}` : "",
+  };
 }
 
 function quoteBlock(item) {
@@ -261,6 +325,14 @@ function bubble(source, text, item, pending = false) {
   const meta = document.createElement("div");
   meta.className = "meta";
   meta.textContent = `${AVATARS[source]} ${NAMES[source]}`;
+  const timeInfo = buildTimeLabel(source, item, pending);
+  if (timeInfo.text) {
+    const tEl = document.createElement("time");
+    tEl.className = "msg-time";
+    tEl.textContent = timeInfo.text;
+    if (timeInfo.title) tEl.title = timeInfo.title;
+    meta.appendChild(tEl);
+  }
   if (item.turn_index && item.meeting_turns > 1) {
     const badge = document.createElement("span");
     badge.className = "badge";
@@ -288,10 +360,11 @@ function bubble(source, text, item, pending = false) {
   return wrap;
 }
 
-function passBadge(source) {
+function passBadge(source, item) {
   const wrap = document.createElement("div");
   wrap.className = "pass-line";
-  wrap.textContent = `${NAMES[source]} 패스`;
+  const t = fmtShortTime(item?.replied_at || item?.created_at);
+  wrap.textContent = t ? `${NAMES[source]} 패스 · ${t}` : `${NAMES[source]} 패스`;
   return wrap;
 }
 
