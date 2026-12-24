@@ -75,6 +75,8 @@ function logout() {
   clearTimeout(pollTimer);
   // 다음 로그인 전까지 이전 대화가 화면(DOM)에 남지 않게 비운다
   $("#feed").innerHTML = "";
+  $("#feed").classList.remove("is-empty");
+  $("#session-panel").close();
   feedNodes.clear();
   ackSent.clear();
   lastFeedSig = "";
@@ -141,13 +143,15 @@ if (!("closedBy" in HTMLDialogElement.prototype)) {
     const r = dialog.getBoundingClientRect();
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
   };
-  let pressedOutside = false;
-  settingsDialog.addEventListener("pointerdown", (e) => {
-    pressedOutside = outside(e, settingsDialog);
-  });
-  settingsDialog.addEventListener("pointerup", (e) => {
-    if (pressedOutside && outside(e, settingsDialog)) settingsDialog.close();
-  });
+  for (const dialog of [settingsDialog, $("#session-panel")]) {
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => {
+      pressedOutside = outside(e, dialog);
+    });
+    dialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && outside(e, dialog)) dialog.close();
+    });
+  }
 }
 
 function updateSettingsBadge() {
@@ -321,6 +325,8 @@ function renderFeed(data) {
   renderAgendas(data.agendas || []);
   const feed = $("#feed");
   syncFeedNodes(feed, items);
+  // 대화가 하나도 없으면 빈 화면 가운데에 첫 질문을 띄운다
+  feed.classList.toggle("is-empty", !feed.firstChild);
 
   const active = data.active_meetings || [];
   activeMeetingId = active.length ? active[active.length - 1].meeting_id : null;
@@ -1314,6 +1320,176 @@ $("#agenda-form").addEventListener("submit", async (event) => {
     renderAgendas(data.agendas || []);
     setStatus("안건을 추가했어요.");
   } catch (err) { setStatus(err.message); }
+});
+
+// ------------------------------------------------------------------ 세션 관리 (오른쪽 탭)
+// 주제별로 지금 대화를 이 브라우저(localStorage)에 저장해 두고 다시 열어 본다.
+// 저장하면 서버의 "화면 비우기"를 불러 대화창을 새로 시작한다(서버 원본은 그대로 보존).
+
+const sessionPanel = $("#session-panel");
+let openSessionId = null;
+
+function sessionStoreKey() {
+  const email = sessionStorage.getItem("ai-office-email") || "default";
+  return `ai-office-sessions:${email}`;
+}
+
+function loadSessions() {
+  // 이메일을 모르던 때(예전 로그인 유지) 저장한 목록은 이메일을 알게 되면 그 계정 목록으로 옮긴다
+  const key = sessionStoreKey();
+  if (key !== "ai-office-sessions:default") {
+    const orphan = localStorage.getItem("ai-office-sessions:default");
+    if (orphan) {
+      try {
+        const merged = [...JSON.parse(orphan), ...JSON.parse(localStorage.getItem(key) || "[]")];
+        localStorage.setItem(key, JSON.stringify(merged));
+        localStorage.removeItem("ai-office-sessions:default");
+      } catch { /* 깨진 값은 그대로 둔다 */ }
+    }
+  }
+  try {
+    const list = JSON.parse(localStorage.getItem(sessionStoreKey()) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
+
+function saveSessions(list) {
+  localStorage.setItem(sessionStoreKey(), JSON.stringify(list));
+}
+
+function defaultSessionTitle(items) {
+  const first = items.find((i) => i.source === "web" && i.message && i.message !== "(첨부 파일)");
+  if (first) return snippet(first.message.replace(/@\S+\s*/g, ""), 30) || snippet(first.message, 30);
+  return `${fmtTime(new Date().toISOString())} 대화`;
+}
+
+function renderSessionList() {
+  const list = $("#session-list");
+  list.innerHTML = "";
+  const sessions = loadSessions();
+  if (!sessions.length) {
+    const li = document.createElement("li");
+    li.className = "agenda-empty";
+    li.textContent = "저장한 세션이 없어요. 위에서 현재 대화를 추가해 보세요.";
+    list.appendChild(li);
+    return;
+  }
+  for (const sess of sessions) {
+    const li = document.createElement("li");
+    li.className = "session-item";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "session-open";
+    const title = document.createElement("strong");
+    title.textContent = sess.title;
+    const meta = document.createElement("span");
+    meta.className = "session-meta";
+    meta.textContent = `${fmtTime(sess.created_at)} · 메시지 ${sess.count}개`;
+    open.append(title, meta);
+    open.addEventListener("click", () => showSessionDetail(sess.id));
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "tool danger session-delete";
+    del.textContent = "삭제";
+    del.setAttribute("aria-label", `${sess.title} 세션 삭제`);
+    del.addEventListener("click", () => {
+      if (!confirm(`'${sess.title}' 세션을 이 목록에서 지울까요?\n서버에 있는 원본 대화는 그대로예요.`)) return;
+      saveSessions(loadSessions().filter((x) => x.id !== sess.id));
+      renderSessionList();
+    });
+    li.append(open, del);
+    list.appendChild(li);
+  }
+}
+
+function showSessionList() {
+  openSessionId = null;
+  $("#session-detail-view").hidden = true;
+  $("#session-list-view").hidden = false;
+  $("#session-feed").innerHTML = "";
+  renderSessionList();
+}
+
+function showSessionDetail(id) {
+  const sess = loadSessions().find((x) => x.id === id);
+  if (!sess) { showSessionList(); return; }
+  openSessionId = id;
+  $("#session-list-view").hidden = true;
+  $("#session-detail-view").hidden = false;
+  $("#session-detail-title").textContent = sess.title;
+  $("#session-detail-meta").textContent = `${fmtTime(sess.created_at)} 저장 · 메시지 ${sess.count}개`;
+  const box = $("#session-feed");
+  box.innerHTML = "";
+  let lastDayKey = "";
+  for (const item of sess.items) {
+    const refIso = item.replied_at || item.created_at;
+    const dayKey = fmtDayKey(refIso);
+    if (dayKey && dayKey !== lastDayKey) { lastDayKey = dayKey; box.appendChild(dateDivider(refIso)); }
+    const node = feedItemNode(item);
+    if (node) box.appendChild(node);
+  }
+  $("#session-detail-view").scrollTop = 0;
+}
+
+$("#sessions-btn").addEventListener("click", () => {
+  showSessionList();
+  sessionPanel.showModal();
+});
+$("#session-back").addEventListener("click", showSessionList);
+$("#session-download").addEventListener("click", () => {
+  const sess = loadSessions().find((x) => x.id === openSessionId);
+  if (!sess) return;
+  const safe = sess.title.replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 40);
+  downloadMarkdown(`ai-office-${safe || "session"}.md`, conversationMarkdown(sess.items));
+});
+
+let addingSession = false;
+$("#session-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (addingSession) return;
+  // 답변 대기 중인 자리표시는 저장하지 않는다
+  const items = lastItems.filter((i) => !(i.status === "pending" && !i.reply && i.source !== "web"));
+  if (!items.length) { setStatus("저장할 대화가 없어요."); return; }
+  const titleInput = $("#session-title");
+  const title = titleInput.value.trim() || defaultSessionTitle(items);
+  if (activeMeetingId &&
+      !confirm("회의가 아직 진행 중이에요. 그래도 지금까지의 대화를 저장하고 대화창을 새로 시작할까요?")) return;
+  const sess = {
+    id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    title,
+    created_at: new Date().toISOString(),
+    count: items.filter((i) => i.source === "web" || i.reply).length,
+    items: JSON.parse(JSON.stringify(items)),
+  };
+  addingSession = true;
+  $("#session-add").disabled = true;
+  try {
+    try {
+      saveSessions([sess, ...loadSessions()]);
+    } catch {
+      setStatus("브라우저 저장 공간이 부족해 세션을 저장하지 못했어요. 오래된 세션을 지워 주세요.");
+      return;
+    }
+    titleInput.value = "";
+    renderSessionList();
+    try {
+      await api("/api/chat/clear", { method: "POST", body: "{}" });
+    } catch (err) {
+      setStatus(`세션은 저장했지만 대화창을 비우지 못했어요: ${err.message}`);
+      return;
+    }
+    lastItems = [];
+    clearReplyTarget();
+    pendingAttachments = [];
+    renderAttachBar();
+    sessionPanel.close();
+    feedPinned = true;
+    await refreshFeed();
+    setStatus(`'${title}' 세션으로 저장하고 새 대화를 시작했어요.`);
+  } finally {
+    addingSession = false;
+    $("#session-add").disabled = false;
+  }
 });
 
 boot();

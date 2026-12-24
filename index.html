@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=20261224g">
+<link rel="stylesheet" href="style.css?v=20261224h">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="config.js?v=20261213k"></script>
 </head>
@@ -35,6 +35,7 @@
   <header>
     <h1><span class="title-logos" aria-label="피클, 뮤즈 졸리, 그록봇"><img src="logo-pickle.png?v=3" alt="피클" title="피클"><img src="logo-muse-jolly.png?v=3" alt="뮤즈 졸리" title="뮤즈 졸리"><img src="logo-grokbot.png?v=4" alt="그록봇" title="그록봇"></span> AI 비서실</h1>
     <span id="who"></span>
+    <button id="sessions-btn" type="button" aria-haspopup="dialog" aria-controls="session-panel" aria-label="세션 관리 열기" title="세션 관리 (주제별 대화 저장·다시 보기)">🗂️</button>
     <button id="settings-btn" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" aria-label="회의 설정 열기" title="회의 설정 (참가·방식·토론·상한·기록)">⚙️</button>
     <button id="logout" type="button">로그아웃</button>
   </header>
@@ -224,6 +225,35 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261224g"></script>
+<dialog id="session-panel" closedby="any" aria-labelledby="session-panel-title">
+  <div class="settings-header">
+    <h1 id="session-panel-title">세션 관리</h1>
+    <form method="dialog">
+      <button type="submit" class="dialog-close" aria-label="세션 관리 닫기">✕</button>
+    </form>
+  </div>
+  <div class="settings-body" id="session-list-view">
+    <form id="session-form">
+      <label class="setting-label" for="session-title">현재 세션 추가</label>
+      <div class="session-form-row">
+        <input id="session-title" type="text" maxlength="60" placeholder="세션 이름 (비우면 첫 지시로)">
+        <button type="submit" id="session-add">추가</button>
+      </div>
+      <p class="session-hint">추가하면 지금 대화가 아래 목록에 저장되고, 대화창은 새로 시작해요. 원본은 서버에도 그대로 남아요.</p>
+    </form>
+    <ul id="session-list"></ul>
+  </div>
+  <div class="settings-body" id="session-detail-view" hidden>
+    <div class="session-detail-head">
+      <button type="button" id="session-back" class="tool">← 목록</button>
+      <button type="button" id="session-download" class="tool">파일로 저장</button>
+    </div>
+    <h2 id="session-detail-title"></h2>
+    <p id="session-detail-meta" class="session-meta"></p>
+    <div id="session-feed"></div>
+  </div>
+</dialog>
+
+<script src="app.js?v=20261224h"></script>
 </body>
 </html>
