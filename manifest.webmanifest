@@ -1,7 +1,7 @@
 {
   "name": "AI 비서실",
   "short_name": "AI 비서실",
-  "description": "대표님과 AI 비서들(뮤즈·제미나이·클로드·안티그래비티)이 소통하는 독립 앱",
+  "description": "대표님과 AI 비서들(뮤즈·Gemini·Claude·Antigravity)이 소통하는 독립 앱",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
