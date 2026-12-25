@@ -523,6 +523,11 @@ function bubble(source, text, item, pending = false) {
   if (showText && cleanedText) {
     textEl.innerHTML = formatRichText(cleanedText);
     body.appendChild(textEl);
+  } else if (!cleanedText && itemArtifacts.length) {
+    const note = document.createElement("span");
+    note.className = "visual-only-note";
+    note.textContent = "시각화 결과물을 생성했습니다. 오른쪽 패널에서 확인하세요.";
+    body.appendChild(note);
   }
   if (itemArtifacts.length) {
     const row = document.createElement("div");
@@ -1698,6 +1703,113 @@ const CODE_EXT_MAP = {
   swift: "swift", xml: "xml", yaml: "yaml", yml: "yaml",
 };
 
+const FENCE_OPEN_RE = /^\s*(`{3,})\s*([A-Za-z0-9_+.-]*)(?:[:\s]+([^\n`]+))?\s*$/;
+const FENCE_CLOSE_RE = /^\s*(`{3,})\s*$/;
+
+function isVisualFence(lang, body) {
+  if (lang === "html" || lang === "htm" || lang === "svg" || lang === "mermaid") return true;
+  const trimmed = (body || "").trim().toLowerCase();
+  return !lang && (trimmed.startsWith("<!doctype html") || trimmed.startsWith("<html") || trimmed.startsWith("<svg"));
+}
+
+function repairTruncatedVisual(lang, body) {
+  const lower = (body || "").toLowerCase();
+  let out = body || "";
+  if (lang === "html" || lang === "htm" || lower.includes("<!doctype html") || lower.includes("<html")) {
+    if (lower.lastIndexOf("<script") > lower.lastIndexOf("</script")) out += "\n</script>";
+    if (lower.lastIndexOf("<style") > lower.lastIndexOf("</style")) out += "\n</style>";
+    if (!lower.includes("</body>")) out += "\n</body>";
+    if (!lower.includes("</html>")) out += "\n</html>";
+  } else if (lang === "svg" || lower.includes("<svg")) {
+    if (!lower.includes("</svg>")) out += "\n</svg>";
+  }
+  return out;
+}
+
+function extractHtmlTitleFilename(html) {
+  const m = String(html || "").match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (!m) return "";
+  const cleaned = m[1].replace(/\s+/g, " ").replace(/[/\\:?*"<>|]+/g, " ").trim();
+  if (!cleaned) return "";
+  const short = cleaned.length > 40 ? cleaned.slice(0, 40).trim() : cleaned;
+  return short.toLowerCase().endsWith(".html") ? short : `${short}.html`;
+}
+
+function parseCodeFences(text) {
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  const fences = [];
+  const kept = [];
+  let inFence = false;
+  let openTicks = 3;
+  let openLang = "";
+  let openName = "";
+  let openHeader = "";
+  let buf = [];
+
+  for (const line of lines) {
+    if (!inFence) {
+      const m = line.match(FENCE_OPEN_RE);
+      if (m) {
+        inFence = true;
+        openTicks = m[1].length;
+        openLang = (m[2] || "").trim().toLowerCase();
+        openName = (m[3] || "").trim();
+        openHeader = line;
+        buf = [];
+        continue;
+      }
+      kept.push(line);
+    } else {
+      const mc = line.match(FENCE_CLOSE_RE);
+      if (mc && mc[1].length >= openTicks) {
+        const body = buf.join("\n").trim();
+        const visual = isVisualFence(openLang, body);
+        if (body) fences.push({ lang: openLang, name: openName, body, isVisual: visual });
+        if (!visual) {
+          kept.push(openHeader, ...buf, line);
+        }
+        inFence = false;
+        openLang = "";
+        openName = "";
+        openHeader = "";
+        buf = [];
+      } else {
+        buf.push(line);
+      }
+    }
+  }
+
+  // Recover truncated/unclosed trailing visual HTML/SVG/Mermaid fence
+  if (inFence) {
+    const rawBody = buf.join("\n").trim();
+    if (rawBody && isVisualFence(openLang, rawBody)) {
+      const repaired = repairTruncatedVisual(openLang, rawBody);
+      fences.push({ lang: openLang, name: openName, body: repaired, isVisual: true });
+    } else {
+      kept.push(openHeader, ...buf);
+    }
+  }
+
+  const strippedText = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return { fences, strippedText };
+}
+
+const KATEX_AUTO_SNIPPET = [
+  '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">',
+  '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"><\/script>',
+  '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="if(window.renderMathInElement){renderMathInElement(document.body,{delimiters:[{left:\'$$\',right:\'$$\',display:true},{left:\'\\\\[\',right:\'\\\\]\',display:true},{left:\'\\\\(\',right:\'\\\\)\',display:false},{left:\'$\',right:\'$\',display:false}],ignoredTags:[\'script\',\'noscript\',\'style\',\'textarea\',\'pre\',\'code\'],throwOnError:false});}"><\/script>',
+].join("\n");
+
+function injectKaTeXIntoHTML(html) {
+  const str = String(html || "");
+  const lower = str.toLowerCase();
+  if (lower.includes("katex") || lower.includes("mathjax")) return str;
+  if (!str.includes("$$") && !str.includes("\\(") && !str.includes("\\[") && !str.includes("$")) return str;
+  if (/<\/head>/i.test(str)) return str.replace(/<\/head>/i, `\n${KATEX_AUTO_SNIPPET}\n</head>`);
+  if (/<\/body>/i.test(str)) return str.replace(/<\/body>/i, `\n${KATEX_AUTO_SNIPPET}\n</body>`);
+  return `${str}\n${KATEX_AUTO_SNIPPET}`;
+}
+
 const artifactItemCache = new Map();
 
 function extractArtifactsForItem(item) {
@@ -1727,22 +1839,26 @@ function extractArtifactsForItem(item) {
   }
 
   if (bodyText.includes("```")) {
-    const fenceRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
-    let m;
+    const { fences } = parseCodeFences(bodyText);
     let blockIdx = 0;
-    while ((m = fenceRe.exec(bodyText)) !== null) {
-      const langRaw = (m[1] || "").trim().toLowerCase();
-      const code = (m[2] || "").trim();
+    for (const block of fences) {
+      const langRaw = block.lang;
+      const code = block.body;
       if (!code || code.length < 24) continue;
       if (langRaw === "markdown" || langRaw === "md" || langRaw === "text" || langRaw === "txt") continue;
       blockIdx += 1;
-      const ext = CODE_EXT_MAP[langRaw] || (code.startsWith("<!DOCTYPE") || code.startsWith("<html") ? "html" : (code.startsWith("<svg") ? "svg" : (langRaw || "txt")));
+      const lowerCode = code.toLowerCase();
+      const ext = CODE_EXT_MAP[langRaw]
+        || (lowerCode.startsWith("<!doctype") || lowerCode.startsWith("<html") ? "html"
+          : (lowerCode.startsWith("<svg") ? "svg" : (langRaw || "txt")));
       if (ext === "txt" && !langRaw) continue;
       const id = `code:${item.id}:${blockIdx}`;
       const kind = (ext === "html" || ext === "svg") ? ext : "code";
       const safeAuthor = (item.source || "agent").toLowerCase();
+      const titleName = (!block.name && ext === "html") ? extractHtmlTitleFilename(code) : "";
+      const filename = block.name || titleName || `${safeAuthor}-file-${blockIdx}.${ext}`;
       out.push({
-        id, name: `${safeAuthor}-file-${blockIdx}.${ext}`, source: item.source || "web",
+        id, name: filename, source: item.source || "web",
         author, kind, ext, url: null, content: code, ts,
       });
     }
@@ -1880,7 +1996,7 @@ function renderWorkspace(items) {
     const iframe = document.createElement("iframe");
     iframe.className = "ws-preview-iframe";
     iframe.setAttribute("sandbox", "allow-scripts");
-    iframe.srcdoc = activeArt.content;
+    iframe.srcdoc = injectKaTeXIntoHTML(activeArt.content);
     preview.appendChild(iframe);
   } else if (activeArt.kind === "svg") {
     const iframe = document.createElement("iframe");
@@ -2082,22 +2198,90 @@ function createAgentBadge(source, sizeClass = "agent-badge-sm") {
 
 function stripVisualBlocks(text) {
   if (!text) return "";
-  return text
-    .replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (whole, lang, body) => {
-      const l = (lang || "").trim().toLowerCase();
-      if (!body || body.trim().length < 24) return whole;
-      if (l === "markdown" || l === "md" || l === "text" || l === "txt") return whole;
-      return "";
-    })
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  if (!text.includes("```")) return text.trim();
+  return parseCodeFences(text).strippedText;
 }
 
+function escapeHtmlAttr(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function renderMathHTML(tex, displayMode) {
+  const clean = String(tex || "").trim();
+  if (!clean) return "";
+  if (window.katex && typeof window.katex.renderToString === "function") {
+    try {
+      const rendered = window.katex.renderToString(clean, {
+        displayMode: !!displayMode,
+        throwOnError: false,
+        strict: false,
+      });
+      return displayMode
+        ? `<div class="math-block">${rendered}</div>`
+        : `<span class="math-inline">${rendered}</span>`;
+    } catch {}
+  }
+  const escaped = escapeHtmlAttr(clean);
+  return displayMode
+    ? `<div class="math-block math-pending math-fallback" data-display="1" data-latex="${escaped}">${escaped}</div>`
+    : `<span class="math-inline math-pending math-fallback" data-display="0" data-latex="${escaped}">${escaped}</span>`;
+}
+
+window.hydratePendingMath = function hydratePendingMath() {
+  if (!window.katex || typeof window.katex.renderToString !== "function") return;
+  document.querySelectorAll(".math-pending[data-latex]").forEach((el) => {
+    const tex = el.getAttribute("data-latex") || "";
+    const displayMode = el.getAttribute("data-display") === "1";
+    try {
+      el.innerHTML = window.katex.renderToString(tex, {
+        displayMode,
+        throwOnError: false,
+        strict: false,
+      });
+      el.classList.remove("math-pending", "math-fallback");
+    } catch {}
+  });
+};
+
+const CURRENCY_ONLY_RE = /^\s*\d[\d,.\s]*(?:[kKmMbB]|원|달러|USD|KRW)?\s*$/;
+
 function formatRichText(text) {
-  let html = highlightMentions(text);
-  html = html.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+  const placeholders = [];
+  const stash = (html) => {
+    const idx = placeholders.length;
+    placeholders.push(html);
+    return `\u0000TOK${idx}\u0000`;
+  };
+
+  let src = String(text || "");
+  // 1. Protect inline code first so $vars inside code are never treated as LaTeX
+  src = src.replace(/`([^`\n]+)`/g, (_, code) => {
+    const esc = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return stash(`<code class="inline-code">${esc}</code>`);
+  });
+
+  // 2. Extract display math blocks: $$...$$ or \[...\]
+  src = src.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_, a, b) => {
+    return stash(renderMathHTML(a ?? b, true));
+  });
+
+  // 3. Extract inline math: \(...\) and $...$ (ignoring plain currency)
+  src = src.replace(/\\\(([^\n]+?)\\\)/g, (_, inner) => stash(renderMathHTML(inner, false)));
+  src = src.replace(/(?<![\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (whole, inner) => {
+    if (CURRENCY_ONLY_RE.test(inner)) return whole;
+    return stash(renderMathHTML(inner, false));
+  });
+
+  // 4. Escape prose, highlight @mentions and **bold**
+  let html = highlightMentions(src);
   html = html.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
-  return html;
+
+  // 5. Restore stashed inline code and rendered math
+  return html.replace(/\u0000TOK(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)] ?? "");
 }
 
 function openWorkspaceArtifact(id) {

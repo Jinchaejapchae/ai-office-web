@@ -813,6 +813,36 @@ button, input, textarea {
 .msg.web .inline-code {
   background: rgba(255, 255, 255, 0.2);
 }
+.math-block {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  text-align: center;
+  white-space: normal;
+}
+.math-block .katex-display {
+  margin: 0;
+}
+.msg.web .math-block {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.math-inline {
+  white-space: normal;
+}
+.math-fallback {
+  font-family: "STIX Two Math", "Cambria Math", Georgia, serif;
+  font-style: italic;
+}
+.visual-only-note {
+  display: block;
+  font-size: 13px;
+  color: var(--text-muted);
+}
 
 .inline-files-row {
   display: flex;
