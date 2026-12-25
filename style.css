@@ -699,6 +699,8 @@ button, input, textarea {
   width: 100%;
   max-width: 820px;
   margin: 0 auto;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 96px;
 }
 .msg > div {
   display: flex;

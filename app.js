@@ -72,6 +72,7 @@ function showRoom(email) {
   $("#login-gate").hidden = true;
   $("#room").hidden = false;
   $("#who").textContent = email || sessionStorage.getItem("ai-office-email") || "";
+  startWebSSE();
   refreshFeed();
 }
 
@@ -80,13 +81,18 @@ function logout() {
   sessionStorage.removeItem("ai-office-session");
   sessionStorage.removeItem("ai-office-email");
   clearTimeout(pollTimer);
+  stopWebSSE();
+  clearBlobUrlCache();
   // 다음 로그인 전까지 이전 대화가 화면(DOM)에 남지 않게 비운다
   $("#feed").innerHTML = "";
   $("#feed").classList.remove("is-empty");
-  $("#session-panel").close();
+  if ($("#settings-dialog")?.open) $("#settings-dialog").close();
+  if ($("#info-dialog")?.open) $("#info-dialog").close();
   feedNodes.clear();
   ackSent.clear();
+  artifactItemCache.clear();
   lastFeedSig = "";
+  lastFeedEtag = "";
   lastItems = [];
   pendingAttachments = [];
   renderAttachBar();
@@ -555,23 +561,106 @@ function highlightMentions(text) {
 }
 
 const POLL_MS = 5000;
+const POLL_SSE_MS = 20000;
 const POLL_MAX_MS = 30000;
+let lastFeedEtag = "";
+let sseAbortCtrl = null;
+let sseReconnectTimer = null;
+let sseConnected = false;
+
+function stopWebSSE() {
+  sseConnected = false;
+  clearTimeout(sseReconnectTimer);
+  sseReconnectTimer = null;
+  if (sseAbortCtrl) {
+    try { sseAbortCtrl.abort(); } catch {}
+    sseAbortCtrl = null;
+  }
+}
+
+async function startWebSSE() {
+  if (!sessionToken || document.hidden || sseAbortCtrl) return;
+  const ctrl = new AbortController();
+  sseAbortCtrl = ctrl;
+  let retryMs = 3000;
+  try {
+    const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/events", {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${sessionToken}`,
+        Accept: "text/event-stream",
+      },
+      signal: ctrl.signal,
+    });
+    if (resp.status === 401) { logout(); return; }
+    if (!resp.ok || !resp.body) {
+      if (resp.status === 404) retryMs = 30000;
+      throw new Error(`SSE ${resp.status}`);
+    }
+    sseConnected = true;
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (sessionToken && !ctrl.signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (line.startsWith("event: update")) {
+          refreshFeed();
+        }
+      }
+    }
+  } catch {
+    // 폴백 폴링이 동작하므로 조용히 재연결 예약
+  } finally {
+    if (sseAbortCtrl === ctrl) sseAbortCtrl = null;
+    sseConnected = false;
+    if (sessionToken && !document.hidden) {
+      clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = setTimeout(startWebSSE, retryMs);
+    }
+  }
+}
 
 function schedulePoll() {
   clearTimeout(pollTimer);
   // 탭이 안 보이면 멈췄다가 다시 보일 때 바로 새로고침한다 (배터리·데이터·서버 부담 절약)
   if (!sessionToken || document.hidden) return;
-  const delay = Math.min(POLL_MAX_MS, POLL_MS * 2 ** pollFailures);
+  const base = sseConnected ? POLL_SSE_MS : POLL_MS;
+  const delay = Math.min(POLL_MAX_MS, base * 2 ** pollFailures);
   pollTimer = setTimeout(refreshFeed, delay);
 }
 
 async function loadFeed() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
   try {
-    const data = await api(`/api/chat/feed?session_id=${encodeURIComponent(currentSessionId)}`);
+    const headers = { Authorization: `Bearer ${sessionToken}` };
+    if (lastFeedEtag) headers["If-None-Match"] = lastFeedEtag;
+    const resp = await fetch(
+      CONFIG.RELAY_URL + `/api/chat/feed?session_id=${encodeURIComponent(currentSessionId)}`,
+      { headers, signal: ctrl.signal }
+    );
+    if (resp.status === 401) { logout(); return; }
+    if (resp.status === 304) {
+      if (pollFailures > 0) { pollFailures = 0; setStatus(""); }
+      return;
+    }
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      throw new Error(errData.detail || `요청 실패 (${resp.status})`);
+    }
+    const etag = resp.headers.get("ETag") || "";
+    const data = await resp.json();
     if (!sessionToken) return;
+    if (etag) lastFeedEtag = etag;
     const wasFailing = pollFailures > 0;
     pollFailures = 0;
-    const sig = JSON.stringify(data);
+    const sig = etag || JSON.stringify(data);
     if (sig !== lastFeedSig || wasFailing) {
       lastFeedSig = sig;
       renderFeed(data);
@@ -580,7 +669,10 @@ async function loadFeed() {
   } catch (err) {
     if (err.message === "세션 만료") return;
     pollFailures = Math.min(pollFailures + 1, 3);
-    setStatus("연결 확인 중… " + err.message);
+    const msg = err.name === "AbortError" ? "서버 응답이 늦어요" : err.message;
+    setStatus("연결 확인 중… " + msg);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -605,10 +697,19 @@ async function refreshFeed() {
 
 document.addEventListener("visibilitychange", () => {
   if (!sessionToken) return;
-  if (document.hidden) clearTimeout(pollTimer);
-  else refreshFeed();
+  if (document.hidden) {
+    clearTimeout(pollTimer);
+    stopWebSSE();
+  } else {
+    startWebSSE();
+    refreshFeed();
+  }
 });
-window.addEventListener("online", () => { pollFailures = 0; refreshFeed(); });
+window.addEventListener("online", () => {
+  pollFailures = 0;
+  startWebSSE();
+  refreshFeed();
+});
 
 // ------------------------------------------------------------------ 첨부 파일
 
@@ -1415,6 +1516,7 @@ function selectSession(sid) {
   lastRenderedArtifactsKey = "";
   lastRenderedPreviewKey = "";
   lastFeedSig = "";
+  lastFeedEtag = "";
   if (!isDesktopViewport()) {
     sessionsOpen = false;
     syncPaneVisibility();
@@ -1522,6 +1624,7 @@ function renderSessions(sessions) {
           localStorage.setItem("ai-office-session-id", currentSessionId);
         }
         lastFeedSig = "";
+        lastFeedEtag = "";
         renderSessions(nextList);
         refreshFeed();
         showToast(res.reset_only
@@ -1595,38 +1698,35 @@ const CODE_EXT_MAP = {
   swift: "swift", xml: "xml", yaml: "yaml", yml: "yaml",
 };
 
-function extractWorkspaceArtifacts(items) {
+const artifactItemCache = new Map();
+
+function extractArtifactsForItem(item) {
+  if (!item || item.passed) return [];
+  const bodyText = item.source === "web" ? (item.message || "") : (item.reply || "");
+  const attLen = (item.attachments || []).length;
+  const cacheKey = `${item.id}|${item.replied_at || item.created_at || ""}|${bodyText.length}|${attLen}`;
+  const cached = artifactItemCache.get(cacheKey);
+  if (cached) return cached;
+
   const out = [];
-  const list = items || [];
-  for (const item of list) {
-    if (item.passed) continue;
-    const author = NAMES[item.source] || item.source || "비서";
-    const ts = item.replied_at || item.created_at || "";
+  const author = NAMES[item.source] || item.source || "비서";
+  const ts = item.replied_at || item.created_at || "";
 
-    // 1. 실제 첨부 파일
-    for (const att of (item.attachments || [])) {
-      const id = `att:${item.id}:${att.id}`;
-      const name = att.filename || "attachment";
-      const ext = (name.split(".").pop() || "").toLowerCase();
-      let kind = "file";
-      if (att.kind === "image" || /^(png|jpe?g|gif|webp)$/i.test(ext)) kind = "image";
-      else if (ext === "html" || ext === "htm") kind = "html_url";
-      else if (ext === "svg") kind = "svg_url";
-      out.push({
-        id,
-        name,
-        source: item.source || "web",
-        author,
-        kind,
-        ext: ext || att.kind || "file",
-        url: att.url,
-        content: null,
-        ts,
-      });
-    }
+  for (const att of (item.attachments || [])) {
+    const id = `att:${item.id}:${att.id}`;
+    const name = att.filename || "attachment";
+    const ext = (name.split(".").pop() || "").toLowerCase();
+    let kind = "file";
+    if (att.kind === "image" || /^(png|jpe?g|gif|webp)$/i.test(ext)) kind = "image";
+    else if (ext === "html" || ext === "htm") kind = "html_url";
+    else if (ext === "svg") kind = "svg_url";
+    out.push({
+      id, name, source: item.source || "web", author, kind,
+      ext: ext || att.kind || "file", url: att.url, content: null, ts,
+    });
+  }
 
-    // 2. 메시지 본문 내 실제 코드/HTML/SVG 펜스 블록 (마크다운 문서 래핑 제외)
-    const bodyText = item.source === "web" ? (item.message || "") : (item.reply || "");
+  if (bodyText.includes("```")) {
     const fenceRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
     let m;
     let blockIdx = 0;
@@ -1642,17 +1742,25 @@ function extractWorkspaceArtifacts(items) {
       const kind = (ext === "html" || ext === "svg") ? ext : "code";
       const safeAuthor = (item.source || "agent").toLowerCase();
       out.push({
-        id,
-        name: `${safeAuthor}-file-${blockIdx}.${ext}`,
-        source: item.source || "web",
-        author,
-        kind,
-        ext,
-        url: null,
-        content: code,
-        ts,
+        id, name: `${safeAuthor}-file-${blockIdx}.${ext}`, source: item.source || "web",
+        author, kind, ext, url: null, content: code, ts,
       });
     }
+  }
+
+  if (artifactItemCache.size > 300) {
+    const firstKey = artifactItemCache.keys().next().value;
+    if (firstKey !== undefined) artifactItemCache.delete(firstKey);
+  }
+  artifactItemCache.set(cacheKey, out);
+  return out;
+}
+
+function extractWorkspaceArtifacts(items) {
+  const out = [];
+  for (const item of (items || [])) {
+    const found = extractArtifactsForItem(item);
+    for (const art of found) out.push(art);
   }
   return out;
 }
@@ -1813,14 +1921,39 @@ $("#ws-restore-btn")?.addEventListener("click", () => {
   renderWorkspace(lastItems);
 });
 
+const blobUrlCache = new Map();
+const BLOB_CACHE_MAX = 40;
+
+function clearBlobUrlCache() {
+  for (const url of blobUrlCache.values()) {
+    try { URL.revokeObjectURL(url); } catch {}
+  }
+  blobUrlCache.clear();
+}
+
 async function fetchAuthBlobUrl(urlPath) {
+  if (!urlPath) return null;
+  if (blobUrlCache.has(urlPath)) {
+    const hit = blobUrlCache.get(urlPath);
+    blobUrlCache.delete(urlPath);
+    blobUrlCache.set(urlPath, hit);
+    return hit;
+  }
   try {
     const resp = await fetch(CONFIG.RELAY_URL + urlPath, {
       headers: { Authorization: `Bearer ${sessionToken}` },
     });
     if (!resp.ok) return null;
     const blob = await resp.blob();
-    return URL.createObjectURL(blob);
+    const objUrl = URL.createObjectURL(blob);
+    if (blobUrlCache.size >= BLOB_CACHE_MAX) {
+      const oldestKey = blobUrlCache.keys().next().value;
+      const oldestUrl = blobUrlCache.get(oldestKey);
+      blobUrlCache.delete(oldestKey);
+      if (oldestUrl) { try { URL.revokeObjectURL(oldestUrl); } catch {} }
+    }
+    blobUrlCache.set(urlPath, objUrl);
+    return objUrl;
   } catch {
     return null;
   }
@@ -1851,7 +1984,6 @@ async function downloadArtifact(art) {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 }
 
