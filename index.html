@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=20261224f">
+<link rel="stylesheet" href="style.css?v=20261225a">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="config.js?v=20261213k"></script>
 </head>
@@ -33,107 +33,162 @@
 
 <div id="room" hidden>
   <header>
-    <h1><span class="title-logos" aria-label="피클, 뮤즈 졸리, 그록봇"><img src="logo-pickle.png?v=2" alt="피클" title="피클"><img src="logo-muse-jolly.png" alt="뮤즈 졸리" title="뮤즈 졸리"><img src="logo-grokbot.png?v=3" alt="그록봇" title="그록봇"></span> AI 비서실</h1>
+    <button id="sessions-btn" type="button" class="hdr-icon-btn" aria-label="세션 목록 열기/닫기" title="세션 관리 (대화방 목록)">☰</button>
+    <h1><span class="title-logos" aria-label="피클, 뮤즈 졸리, 그록봇"><img src="logo-pickle.png?v=2" alt="피클" title="피클"><img src="logo-muse-jolly.png" alt="뮤즈 졸리" title="뮤즈 졸리"><img src="logo-grokbot.png?v=3" alt="그록봇" title="그록봇"></span> AI 비서실 <span id="active-session-pill" class="session-pill">기본 회의실</span></h1>
     <span id="who"></span>
-    <button id="settings-btn" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" aria-label="회의 설정 열기" title="회의 설정 (참가·방식·토론·상한·기록)">⚙️</button>
+    <button id="workspace-btn" type="button" class="hdr-icon-btn" aria-label="시각화 및 파일 워크스페이스 열기/닫기" title="오른쪽 시각화 · 파일 · 협업 보드">◫<span id="workspace-badge" class="hdr-badge" hidden>0</span></button>
+    <button id="settings-btn" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" aria-label="회의 설정 열기" title="회의 설정 (참가·방식·토론·기록)">⚙️</button>
     <button id="logout" type="button">로그아웃</button>
   </header>
 
-  <section id="briefing" aria-label="아침 브리핑">
-    <button type="button" id="briefing-toggle" aria-expanded="false">
-      <span>☀️ 아침 브리핑</span><span id="briefing-arrow">▸</span>
-    </button>
-    <div id="briefing-grid" hidden>
-      <div class="brief-cell">
-        <h2>🗓️ 오늘 일정·할 일</h2>
-        <div class="brief-body" id="brief-today"></div>
+  <div class="room-shell">
+    <aside id="session-sidebar" aria-label="세션 목록">
+      <div class="sidebar-head">
+        <h2>세션</h2>
+        <div class="sidebar-head-actions">
+          <button type="button" id="new-session-btn" class="new-session-btn" title="새 대화 세션 만들기">+ 새 세션</button>
+          <button type="button" id="sessions-close-btn" class="pane-close-btn mobile-only" aria-label="세션 목록 닫기">✕</button>
+        </div>
       </div>
-      <div class="brief-cell">
-        <h2>✅ 새 결정</h2>
-        <div class="brief-body" id="brief-decisions"></div>
-      </div>
-      <div class="brief-cell">
-        <h2>💬 진행 중 회의·대기</h2>
-        <div class="brief-body" id="brief-active"></div>
-      </div>
-      <div class="brief-cell">
-        <h2>📝 어제 요약</h2>
-        <div class="brief-body" id="brief-yesterday"></div>
-      </div>
-    </div>
-  </section>
+      <ul id="session-list" class="session-list"></ul>
+    </aside>
 
-  <section id="conclusion" aria-label="최신 결론 카드" hidden>
-    <button type="button" id="conclusion-toggle" aria-expanded="false">
-      <span>📌 결론 카드</span>
-      <span id="conclusion-approval" hidden>⚠️ 대표님 승인 필요</span>
-      <span id="conclusion-summary"></span>
-      <span id="conclusion-meta"></span>
-      <span id="conclusion-arrow">▸</span>
-    </button>
-    <div id="conclusion-grid" hidden>
-      <div class="concl-cell">
-        <h2>✅ 결정된 것</h2>
-        <div class="concl-body" id="concl-decided"></div>
-      </div>
-      <div class="concl-cell">
-        <h2>⏸️ 보류된 것</h2>
-        <div class="concl-body" id="concl-held"></div>
-      </div>
-      <div class="concl-cell">
-        <h2>👤 담당자</h2>
-        <div class="concl-body" id="concl-owners"></div>
-      </div>
-      <div class="concl-cell">
-        <h2>🙋 대표님 승인 필요 여부</h2>
-        <div class="concl-body" id="concl-approval"></div>
-      </div>
-    </div>
-    <p id="conclusion-missing" hidden>⚠️ 결론 카드 미작성 — 방금 끝난 회의의 결론 카드가 아직 없어요.</p>
-  </section>
+    <div id="chat-column">
+      <section id="briefing" aria-label="아침 브리핑">
+        <button type="button" id="briefing-toggle" aria-expanded="false">
+          <span>☀️ 아침 브리핑</span><span id="briefing-arrow">▸</span>
+        </button>
+        <div id="briefing-grid" hidden>
+          <div class="brief-cell">
+            <h2>🗓️ 오늘 일정·할 일</h2>
+            <div class="brief-body" id="brief-today"></div>
+          </div>
+          <div class="brief-cell">
+            <h2>✅ 새 결정</h2>
+            <div class="brief-body" id="brief-decisions"></div>
+          </div>
+          <div class="brief-cell">
+            <h2>💬 진행 중 회의·대기</h2>
+            <div class="brief-body" id="brief-active"></div>
+          </div>
+          <div class="brief-cell">
+            <h2>📝 어제 요약</h2>
+            <div class="brief-body" id="brief-yesterday"></div>
+          </div>
+        </div>
+      </section>
 
-  <section id="agendas" aria-label="주제별 안건 리스트">
-    <div id="agenda-head">
-      <button type="button" id="agenda-toggle" aria-expanded="false"
-              aria-controls="agenda-body">
-        <span>🗂️ 안건</span>
-        <span id="agenda-count"></span>
-        <span id="agenda-arrow">▸</span>
-      </button>
-      <span id="agenda-selected" hidden></span>
-    </div>
-    <div id="agenda-body" hidden>
-      <ul id="agenda-list"></ul>
-      <form id="agenda-form">
-        <input id="agenda-input" type="text" maxlength="300"
-               placeholder="새 안건 제목을 입력하세요">
-        <button type="submit" id="agenda-add">안건 추가</button>
+      <section id="conclusion" aria-label="최신 결론 카드" hidden>
+        <button type="button" id="conclusion-toggle" aria-expanded="false">
+          <span>📌 결론 카드</span>
+          <span id="conclusion-approval" hidden>⚠️ 대표님 승인 필요</span>
+          <span id="conclusion-summary"></span>
+          <span id="conclusion-meta"></span>
+          <span id="conclusion-arrow">▸</span>
+        </button>
+        <div id="conclusion-grid" hidden>
+          <div class="concl-cell">
+            <h2>✅ 결정된 것</h2>
+            <div class="concl-body" id="concl-decided"></div>
+          </div>
+          <div class="concl-cell">
+            <h2>⏸️ 보류된 것</h2>
+            <div class="concl-body" id="concl-held"></div>
+          </div>
+          <div class="concl-cell">
+            <h2>👤 담당자</h2>
+            <div class="concl-body" id="concl-owners"></div>
+          </div>
+          <div class="concl-cell">
+            <h2>🙋 대표님 승인 필요 여부</h2>
+            <div class="concl-body" id="concl-approval"></div>
+          </div>
+        </div>
+        <p id="conclusion-missing" hidden>⚠️ 결론 카드 미작성 — 방금 끝난 회의의 결론 카드가 아직 없어요.</p>
+      </section>
+
+      <section id="agendas" aria-label="주제별 안건 리스트">
+        <div id="agenda-head">
+          <button type="button" id="agenda-toggle" aria-expanded="false"
+                  aria-controls="agenda-body">
+            <span>🗂️ 안건</span>
+            <span id="agenda-count"></span>
+            <span id="agenda-arrow">▸</span>
+          </button>
+          <span id="agenda-selected" hidden></span>
+        </div>
+        <div id="agenda-body" hidden>
+          <ul id="agenda-list"></ul>
+          <form id="agenda-form">
+            <input id="agenda-input" type="text" maxlength="300"
+                   placeholder="새 안건 제목을 입력하세요">
+            <button type="submit" id="agenda-add">안건 추가</button>
+          </form>
+        </div>
+      </section>
+
+      <main id="feed" aria-live="polite"></main>
+      <div id="activity-tray" aria-live="polite" hidden></div>
+      <p id="status-line"></p>
+
+      <div id="reply-bar" hidden>
+        <span id="reply-bar-text"></span>
+        <button type="button" id="reply-cancel">✕ 답글 취소</button>
+      </div>
+
+      <div id="attach-bar" hidden></div>
+      <div id="mention-menu" role="listbox" aria-label="멘션 대상 선택" hidden></div>
+
+      <form id="composer">
+        <button type="button" id="attach-btn" aria-label="파일·사진·영상 첨부" title="파일·사진·영상 첨부 (사진 10MB · 영상 50MB · 파일 20MB)">+</button>
+        <input type="file" id="file-input" multiple hidden>
+        <textarea id="input" rows="2" placeholder="지시를 입력하세요. @ 없이 보내면 뮤즈가 받고, @이름 또는 @전체로 호출합니다."></textarea>
+        <button type="submit" id="send-btn">보내기</button>
       </form>
+      <footer id="creator-credit">
+        <img src="nabdeuk-profile.jpg" alt="납득이 프로필" width="28" height="28">
+        <span>제작자 <strong>납득이</strong></span>
+        <a href="https://x.com/nabdeuk_ai" target="_blank" rel="noopener">@nabdeuk_ai</a>
+      </footer>
     </div>
-  </section>
 
-  <main id="feed" aria-live="polite"></main>
-  <p id="status-line"></p>
+    <aside id="workspace-panel" aria-label="시각화 및 파일 워크스페이스">
+      <div class="ws-head">
+        <div class="ws-tablist" role="tablist" aria-label="워크스페이스 탭">
+          <button type="button" role="tab" id="ws-tab-files" class="ws-tab" aria-selected="true">시각화 · 파일</button>
+          <button type="button" role="tab" id="ws-tab-board" class="ws-tab" aria-selected="false">협업 보드</button>
+        </div>
+        <button type="button" id="workspace-close-btn" class="pane-close-btn" aria-label="워크스페이스 닫기">✕</button>
+      </div>
 
-  <div id="reply-bar" hidden>
-    <span id="reply-bar-text"></span>
-    <button type="button" id="reply-cancel">✕ 답글 취소</button>
+      <div id="ws-panel-files" role="tabpanel" aria-labelledby="ws-tab-files" class="ws-body">
+        <div id="ws-file-tabs-wrap" class="ws-file-tabs-wrap" hidden>
+          <div id="ws-file-tabs" class="ws-file-tabs" role="tablist" aria-label="생성 및 첨부된 파일"></div>
+          <button type="button" id="ws-restore-btn" class="ws-restore-btn" hidden>복원</button>
+        </div>
+        <div id="ws-file-toolbar" class="ws-file-toolbar" hidden>
+          <div class="ws-file-meta">
+            <strong id="ws-file-name"></strong>
+            <span id="ws-file-sub"></span>
+          </div>
+          <div class="ws-file-actions">
+            <button type="button" id="ws-copy-btn" class="ws-action-btn">복사</button>
+            <button type="button" id="ws-download-btn" class="ws-action-btn primary">다운로드</button>
+          </div>
+        </div>
+        <div id="ws-file-preview" class="ws-file-preview">
+          <div class="ws-empty">
+            <p class="ws-empty-title">생성·첨부된 파일이 여기에 표시됩니다</p>
+            <p class="ws-empty-sub">HTML 시각화, SVG, 이미지, 코드 파일 등이 생성되면 바로 미리보고 다운로드할 수 있습니다.</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="ws-panel-board" role="tabpanel" aria-labelledby="ws-tab-board" class="ws-body" hidden>
+        <div id="ws-board-grid" class="ws-board-grid"></div>
+      </div>
+    </aside>
   </div>
-
-  <div id="attach-bar" hidden></div>
-  <div id="mention-menu" role="listbox" aria-label="멘션 대상 선택" hidden></div>
-
-  <form id="composer">
-    <button type="button" id="attach-btn" aria-label="파일·사진·영상 첨부" title="파일·사진·영상 첨부 (사진 10MB · 영상 50MB · 파일 20MB)">+</button>
-    <input type="file" id="file-input" multiple hidden>
-    <textarea id="input" rows="2" placeholder="지시를 입력하세요. 회의 중에도 끼어들 수 있습니다. 파일은 끌어다 놓거나 붙여넣어도 돼요."></textarea>
-    <button type="submit" id="send-btn">보내기</button>
-  </form>
-  <footer id="creator-credit">
-    <img src="nabdeuk-profile.jpg" alt="납득이 프로필" width="28" height="28">
-    <span>제작자 <strong>납득이</strong></span>
-    <a href="https://x.com/nabdeuk_ai" target="_blank" rel="noopener">@nabdeuk_ai</a>
-  </footer>
 </div>
 
 <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-title">
@@ -224,6 +279,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261224f"></script>
+<script src="app.js?v=20261225a"></script>
 </body>
 </html>
