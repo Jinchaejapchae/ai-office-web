@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=20261225d">
+<link rel="stylesheet" href="style.css?v=20261225e">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -141,6 +141,11 @@
 
         <div id="attach-bar" hidden></div>
         <div id="mention-menu" role="listbox" aria-label="멘션 대상 선택" hidden></div>
+
+        <div id="toast-banner" role="status" aria-live="polite" hidden>
+          <svg class="toast-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.61-4.8 5.4a1 1 0 0 1-1.46.04l-2.3-2.2a1 1 0 1 1 1.38-1.44l1.56 1.49 4.13-4.64a1 1 0 1 1 1.49 1.35Z"/></svg>
+          <span id="toast-text"></span>
+        </div>
 
         <form id="composer">
           <button type="button" id="attach-btn" aria-label="파일·사진·영상 첨부" title="파일·사진·영상 첨부 (사진 10MB · 영상 50MB · 파일 20MB)">
@@ -377,6 +382,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261225c"></script>
+<script src="app.js?v=20261225e"></script>
 </body>
 </html>
