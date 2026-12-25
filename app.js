@@ -150,7 +150,7 @@ if (!("closedBy" in HTMLDialogElement.prototype)) {
     const r = dialog.getBoundingClientRect();
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
   };
-  for (const dialog of [settingsDialog, $("#session-panel")]) {
+  for (const dialog of [settingsDialog, $("#info-dialog")].filter(Boolean)) {
     let pressedOutside = false;
     dialog.addEventListener("pointerdown", (e) => {
       pressedOutside = outside(e, dialog);
@@ -481,7 +481,12 @@ function bubble(source, text, item, pending = false) {
   meta.className = "meta";
   const nameEl = document.createElement("span");
   nameEl.className = "agent-name";
-  nameEl.textContent = `${AVATARS[source]} ${NAMES[source]}`;
+  if (source !== "web") {
+    nameEl.appendChild(createAgentBadge(source, "agent-badge-sm"));
+  }
+  const labelSpan = document.createElement("span");
+  labelSpan.textContent = NAMES[source] || source;
+  nameEl.appendChild(labelSpan);
   meta.appendChild(nameEl);
   const timeInfo = buildTimeLabel(source, item, pending);
   if (timeInfo.text) {
@@ -504,12 +509,27 @@ function bubble(source, text, item, pending = false) {
   body.className = "bubble" + (pending ? " pending" : "");
   const quote = quoteBlock(item);
   if (quote) body.appendChild(quote);
+  const itemArtifacts = extractWorkspaceArtifacts([item]).filter((a) => a.content != null);
+  const cleanedText = itemArtifacts.length ? stripVisualBlocks(text) : text;
   const textEl = document.createElement("span");
   // 첨부만 보낸 메시지의 자리표시 문구는 숨긴다
-  const showText = !(text === "(첨부 파일)" && (item.attachments || []).length);
-  if (showText && text) {
-    textEl.innerHTML = highlightMentions(text);
+  const showText = !(cleanedText === "(첨부 파일)" && (item.attachments || []).length);
+  if (showText && cleanedText) {
+    textEl.innerHTML = formatRichText(cleanedText);
     body.appendChild(textEl);
+  }
+  if (itemArtifacts.length) {
+    const row = document.createElement("div");
+    row.className = "inline-files-row";
+    for (const art of itemArtifacts) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "inline-file-pill";
+      btn.textContent = `미리보기 · ${art.name}`;
+      btn.addEventListener("click", () => openWorkspaceArtifact(art.id));
+      row.appendChild(btn);
+    }
+    body.appendChild(row);
   }
   const attached = attachmentBlock(item);
   if (attached) body.appendChild(attached);
@@ -669,10 +689,18 @@ function renderAttachBar() {
   }
 }
 
+const SEND_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg>';
+const BUSY_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="7" stroke-dasharray="28" stroke-dashoffset="10"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.8s" repeatCount="indefinite"/></circle></svg>';
+
 function updateSendState() {
   const btn = $("#send-btn");
-  btn.disabled = sending || uploadsInFlight > 0;
-  btn.textContent = uploadsInFlight > 0 ? "업로드 중" : sending ? "보내는 중" : "보내기";
+  if (!btn) return;
+  const busy = sending || uploadsInFlight > 0;
+  btn.disabled = busy;
+  const label = uploadsInFlight > 0 ? "업로드 중" : sending ? "보내는 중" : "보내기 (Enter)";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.innerHTML = busy ? BUSY_ICON_SVG : SEND_ICON_SVG;
 }
 
 async function uploadFiles(files) {
@@ -783,6 +811,7 @@ $("#composer").addEventListener("submit", async (event) => {
   }
 
   input.value = "";
+  input.style.height = "";
   sending = true;
   updateSendState();
   try {
@@ -1217,6 +1246,7 @@ function renderConclusion(data) {
   span.className = needApproval ? "approval-yes" : "brief-empty";
   span.textContent = approvalText(card.approval_needed);
   approvalEl.appendChild(span);
+  updateInfoBadge();
 }
 
 function conclusionFeedCard(item) {
@@ -1255,7 +1285,9 @@ $("#agenda-toggle").addEventListener("click", () => {
   setAgendaCollapsed(collapsed);
   localStorage.setItem("ai-office-agenda-collapsed", collapsed ? "1" : "0");
 });
-if (localStorage.getItem("ai-office-agenda-collapsed") === "0") {
+if (localStorage.getItem("ai-office-agenda-collapsed") === "1") {
+  setAgendaCollapsed(true);
+} else {
   setAgendaCollapsed(false);
 }
 
@@ -1314,8 +1346,13 @@ function renderAgendas(agendas) {
   }
   const selected = agendas.find((a) => a.id === selectedAgendaId);
   const label = $("#agenda-selected");
-  label.hidden = !selected;
-  label.textContent = selected ? `선택한 안건: ${selected.title}` : "";
+  const banner = $("#agenda-selected-banner");
+  if (label) {
+    label.hidden = !selected;
+    label.textContent = selected ? `선택한 안건: ${selected.title}` : "";
+  }
+  if (banner) banner.hidden = !selected;
+  updateInfoBadge();
 }
 
 $("#agenda-form").addEventListener("submit", async (event) => {
@@ -1442,7 +1479,7 @@ function renderSessions(sessions) {
     renBtn.type = "button";
     renBtn.className = "session-act-btn";
     renBtn.title = "세션 이름 변경";
-    renBtn.textContent = "✎";
+    renBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
     renBtn.addEventListener("click", async (ev) => {
       ev.stopPropagation();
       const next = prompt("세션 이름을 입력하세요:", sess.title || "");
@@ -1465,7 +1502,7 @@ function renderSessions(sessions) {
     const isLast = sessions.length <= 1;
     delBtn.title = isLast ? "세션 비우기 · 초기화" : "세션 삭제";
     delBtn.setAttribute("aria-label", isLast ? `${sess.title} 초기화` : `${sess.title} 삭제`);
-    delBtn.textContent = "🗑";
+    delBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
     delBtn.addEventListener("click", async (ev) => {
       ev.stopPropagation();
       const q = isLast
@@ -1517,6 +1554,7 @@ function renderActivityTray(items) {
     seen.add(item.source);
     const chip = document.createElement("span");
     chip.className = "activity-chip";
+    chip.appendChild(createAgentBadge(item.source, "agent-badge-xs"));
     const label = document.createElement("span");
     label.textContent = `${NAMES[item.source] || item.source} 작업 중`;
     const dots = document.createElement("span");
@@ -1572,6 +1610,7 @@ function extractWorkspaceArtifacts(items) {
       out.push({
         id,
         name,
+        source: item.source || "web",
         author,
         kind,
         ext: ext || att.kind || "file",
@@ -1600,6 +1639,7 @@ function extractWorkspaceArtifacts(items) {
       out.push({
         id,
         name: `${safeAuthor}-file-${blockIdx}.${ext}`,
+        source: item.source || "web",
         author,
         kind,
         ext,
@@ -1697,6 +1737,11 @@ function renderWorkspace(items) {
   }
 
   toolbar.hidden = false;
+  const badgeHost = $("#ws-file-badge");
+  if (badgeHost) {
+    badgeHost.innerHTML = "";
+    badgeHost.appendChild(createAgentBadge(activeArt.source || "web", "agent-badge-sm"));
+  }
   $("#ws-file-name").textContent = activeArt.name;
   $("#ws-file-sub").textContent = `${activeArt.author} · ${activeArt.ext.toUpperCase()}`;
 
@@ -1822,7 +1867,10 @@ function renderCollabBoard(items) {
     head.className = "board-card-head";
     const nameEl = document.createElement("span");
     nameEl.className = "board-agent";
-    nameEl.textContent = `${AVATARS[ag] || ""} ${NAMES[ag] || ag}`;
+    nameEl.appendChild(createAgentBadge(ag, "agent-badge-md"));
+    const nm = document.createElement("span");
+    nm.textContent = NAMES[ag] || ag;
+    nameEl.appendChild(nm);
     const stEl = document.createElement("span");
     stEl.className = "board-status";
     stEl.textContent = pending ? "작업 중…" : (lastDone ? "응답 완료" : "대기 중");
@@ -1868,5 +1916,127 @@ $("#update-reload")?.addEventListener("click", () => location.reload());
 setInterval(() => { if (!document.hidden) checkForUpdate(); }, UPDATE_CHECK_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
 checkForUpdate();
+
+
+// ------------------------------------------------------------------ 공식 에이전트 원형 배지 · 테마 · 브리핑/안건 시트
+
+const AGENT_LOGO_SRC = {
+  muse: "logo-muse-jolly.png?v=3",
+  gemini: "logo-gemini.svg?v=1",
+  claude: "logo-claude.svg?v=1",
+  antigravity: "logo-antigravity.svg?v=1",
+};
+
+function createAgentBadge(source, sizeClass = "agent-badge-sm") {
+  const wrap = document.createElement("span");
+  const logo = AGENT_LOGO_SRC[source];
+  if (logo) {
+    wrap.className = `agent-badge ${sizeClass} badge-${source}`;
+    const img = document.createElement("img");
+    img.src = logo;
+    img.alt = NAMES[source] || source;
+    wrap.appendChild(img);
+  } else {
+    wrap.className = `agent-badge ${sizeClass} badge-fallback`;
+    wrap.textContent = (NAMES[source] || source || "?").slice(0, 1);
+  }
+  return wrap;
+}
+
+function stripVisualBlocks(text) {
+  if (!text) return "";
+  return text
+    .replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (whole, lang, body) => {
+      const l = (lang || "").trim().toLowerCase();
+      if (!body || body.trim().length < 24) return whole;
+      if (l === "markdown" || l === "md" || l === "text" || l === "txt") return whole;
+      return "";
+    })
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function formatRichText(text) {
+  let html = highlightMentions(text);
+  html = html.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+  html = html.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  return html;
+}
+
+function openWorkspaceArtifact(id) {
+  dismissedArtifactIds.delete(id);
+  selectedArtifactId = id;
+  setWorkspaceTab("files");
+  workspaceOpen = true;
+  if (!isDesktopViewport()) sessionsOpen = false;
+  syncPaneVisibility();
+  lastRenderedArtifactsKey = "";
+  lastRenderedPreviewKey = "";
+  renderWorkspace(lastItems);
+}
+
+const infoDialog = $("#info-dialog");
+$("#info-btn")?.addEventListener("click", () => {
+  if (!infoDialog) return;
+  if (infoDialog.open) infoDialog.close();
+  else infoDialog.showModal();
+});
+$("#agenda-selected-clear")?.addEventListener("click", () => {
+  selectedAgendaId = null;
+  renderAgendas(lastAgendas);
+});
+
+function updateInfoBadge() {
+  const badge = $("#info-badge");
+  if (!badge) return;
+  const needApproval = !!(lastConclusion && (
+    lastConclusion.approval_needed === true ||
+    (typeof lastConclusion.approval_needed === "string" && lastConclusion.approval_needed.trim() !== "")
+  ));
+  const openAgendas = (lastAgendas || []).filter((a) => a.status !== "done").length;
+  if (needApproval) {
+    badge.textContent = "!";
+    badge.classList.add("alert");
+    badge.hidden = false;
+  } else if (openAgendas > 0) {
+    badge.textContent = String(openAgendas);
+    badge.classList.remove("alert");
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+    badge.classList.remove("alert");
+  }
+}
+
+const THEME_ICONS = {
+  auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor" stroke="none"/></svg>',
+  dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+  light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.22" y1="4.22" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.78" y2="19.78"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.22" y1="19.78" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.78" y2="4.22"/></svg>',
+};
+const THEME_LABELS = { auto: "테마: 시스템 자동 (클릭하여 다크로 전환)", dark: "테마: 다크 모드 (클릭하여 라이트로 전환)", light: "테마: 라이트 모드 (클릭하여 자동으로 전환)" };
+
+function applyTheme(mode) {
+  const next = mode === "dark" || mode === "light" ? mode : "auto";
+  localStorage.setItem("ai-office-theme", next);
+  if (next === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = next;
+  const btn = $("#theme-btn");
+  if (btn) {
+    btn.innerHTML = THEME_ICONS[next];
+    btn.title = THEME_LABELS[next];
+  }
+}
+applyTheme(localStorage.getItem("ai-office-theme") || "auto");
+$("#theme-btn")?.addEventListener("click", () => {
+  const cur = localStorage.getItem("ai-office-theme") || "auto";
+  const order = ["auto", "dark", "light"];
+  applyTheme(order[(order.indexOf(cur) + 1) % order.length]);
+});
+
+const inputEl = $("#input");
+inputEl?.addEventListener("input", () => {
+  inputEl.style.height = "auto";
+  inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + "px";
+});
 
 boot();
