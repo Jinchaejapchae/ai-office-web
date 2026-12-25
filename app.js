@@ -26,6 +26,13 @@ let selectedAgendaId = null;    // 회의 시작 시 연동할 안건
 let lastAgendas = [];
 let pendingAttachments = [];    // 업로드 완료, 전송 대기 중인 첨부 메타데이터
 let conclusionExpanded = sessionStorage.getItem("ai-office-conclusion-expanded") === "1";
+let currentSessionId = localStorage.getItem("ai-office-session-id") || "default";
+let sessionsList = [];
+let workspaceTab = "files"; // "files" | "board"
+let selectedArtifactId = null;
+const dismissedArtifactIds = new Set();
+let lastRenderedArtifactsKey = "";
+let lastRenderedPreviewKey = "";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -320,9 +327,12 @@ function renderFeed(data) {
   const items = data.items || [];
   lastItems = items;
   itemsById = new Map(items.map((i) => [i.id, i]));
+  renderSessions(data.sessions || []);
   renderBriefing(data);
   renderConclusion(data);
   renderAgendas(data.agendas || []);
+  renderActivityTray(items);
+  renderWorkspace(items);
   const feed = $("#feed");
   syncFeedNodes(feed, items);
   // 대화가 하나도 없으면 빈 화면 가운데에 첫 질문을 띄운다
@@ -331,7 +341,7 @@ function renderFeed(data) {
   const active = data.active_meetings || [];
   activeMeetingId = active.length ? active[active.length - 1].meeting_id : null;
   $("#turn-row").hidden = !activeMeetingId;
-  $("#extend-btn").hidden = !activeMeetingId;
+  $("#extend-btn").hidden = true;
   $("#end-btn").hidden = !activeMeetingId;
   if (active.length) {
     const m = active[active.length - 1];
@@ -340,10 +350,10 @@ function renderFeed(data) {
       const queue = (m.claim_queue || []).map((p) => `✋ ${NAMES[p] || p}`).join(" → ");
       const mentioned = (m.mentioned || []).map((p) => `@${NAMES[p] || p}`).join(" ");
       let state = queue ? `발언 큐: ${queue}` :
-        (mentioned ? `${mentioned} 지목 대기 중` : "손들기 대기 중");
-      setStatus(`💬 자유 토론 (${names}, 발언 ${m.speech_count || 0}/${m.meeting_turns}) — ${state}`);
+        (mentioned ? `${mentioned} 호출 대기 중` : "대기 중");
+      setStatus(`💬 자유 토론 (${names}, 발언 ${m.speech_count || 0}) — ${state}`);
     } else {
-      setStatus(`🤝 순서제 회의 (${names}, 최대 ${m.meeting_turns}턴) — 다음 답변을 기다려요`);
+      setStatus(`🤝 순서제 회의 (${names}) — 다음 답변을 기다려요`);
     }
   } else {
     setStatus("");
@@ -485,8 +495,8 @@ function bubble(source, text, item, pending = false) {
     const badge = document.createElement("span");
     badge.className = "badge";
     badge.textContent = item.mode === "free"
-      ? `발언 ${item.turn_index}/${item.meeting_turns}`
-      : `회의 ${item.turn_index}/${item.meeting_turns}`;
+      ? `발언 ${item.turn_index}`
+      : `회의 ${item.turn_index}`;
     meta.appendChild(badge);
   }
   if (!pending) meta.appendChild(replyButton(item, NAMES[source], text));
@@ -537,7 +547,7 @@ function schedulePoll() {
 
 async function loadFeed() {
   try {
-    const data = await api("/api/chat/feed");
+    const data = await api(`/api/chat/feed?session_id=${encodeURIComponent(currentSessionId)}`);
     if (!sessionToken) return;
     const wasFailing = pollFailures > 0;
     pollFailures = 0;
@@ -766,6 +776,7 @@ $("#composer").addEventListener("submit", async (event) => {
                 // 진행 중 회의 개입에는 안건을 새로 붙이지 않는다
                 agenda_id: activeMeetingId ? null : selectedAgendaId };
   }
+  payload.session_id = currentSessionId;
   if (replyTarget) payload.reply_to = replyTarget.id;
   if (pendingAttachments.length) {
     payload.attachments = pendingAttachments.map((m) => m.id);
@@ -1119,7 +1130,7 @@ $("#summarize-btn").addEventListener("click", async () => {
 $("#clear-btn").addEventListener("click", async () => {
   if (!confirm("화면을 비울까요? 원본은 서버에 그대로 보존되고, 화면에서만 숨겨집니다.\n비운 뒤 새 대화부터 다시 표시돼요.")) return;
   try {
-    const data = await api("/api/chat/clear", { method: "POST", body: "{}" });
+    const data = await api(`/api/chat/clear?session_id=${encodeURIComponent(currentSessionId)}`, { method: "POST", body: "{}" });
     lastItems = [];
     clearReplyTarget();
     pendingAttachments = [];
@@ -1322,186 +1333,511 @@ $("#agenda-form").addEventListener("submit", async (event) => {
   } catch (err) { setStatus(err.message); }
 });
 
-// ------------------------------------------------------------------ 세션 관리 (오른쪽 탭)
-// 주제별로 지금 대화를 이 브라우저(localStorage)에 저장해 두고 다시 열어 본다.
-// 저장하면 서버의 "화면 비우기"를 불러 대화창을 새로 시작한다(서버 원본은 그대로 보존).
 
-const sessionPanel = $("#session-panel");
-let openSessionId = null;
+// ------------------------------------------------------------------ 세션 관리 · 활동 표시 · 워크스페이스
 
-function sessionStoreKey() {
-  const email = sessionStorage.getItem("ai-office-email") || "default";
-  return `ai-office-sessions:${email}`;
+
+
+const isDesktopViewport = () => window.matchMedia("(min-width: 1080px)").matches;
+let sessionsOpen = isDesktopViewport();
+let workspaceOpen = isDesktopViewport();
+
+function syncPaneVisibility() {
+  const sEl = $("#session-sidebar");
+  const wEl = $("#workspace-panel");
+  if (sEl) sEl.hidden = !sessionsOpen;
+  if (wEl) wEl.hidden = !workspaceOpen;
+  $("#sessions-btn")?.setAttribute("aria-pressed", String(sessionsOpen));
+  $("#workspace-btn")?.setAttribute("aria-pressed", String(workspaceOpen));
+}
+syncPaneVisibility();
+
+$("#sessions-btn")?.addEventListener("click", () => {
+  sessionsOpen = !sessionsOpen;
+  if (!isDesktopViewport() && sessionsOpen) workspaceOpen = false;
+  syncPaneVisibility();
+});
+$("#sessions-close-btn")?.addEventListener("click", () => {
+  sessionsOpen = false;
+  syncPaneVisibility();
+});
+$("#workspace-btn")?.addEventListener("click", () => {
+  workspaceOpen = !workspaceOpen;
+  if (!isDesktopViewport() && workspaceOpen) sessionsOpen = false;
+  syncPaneVisibility();
+});
+$("#workspace-close-btn")?.addEventListener("click", () => {
+  workspaceOpen = false;
+  syncPaneVisibility();
+});
+
+function selectSession(sid) {
+  currentSessionId = sid || "default";
+  localStorage.setItem("ai-office-session-id", currentSessionId);
+  selectedArtifactId = null;
+  lastRenderedArtifactsKey = "";
+  lastRenderedPreviewKey = "";
+  lastFeedSig = "";
+  if (!isDesktopViewport()) {
+    sessionsOpen = false;
+    syncPaneVisibility();
+  }
+  refreshFeed();
 }
 
-function loadSessions() {
-  // 이메일을 모르던 때(예전 로그인 유지) 저장한 목록은 이메일을 알게 되면 그 계정 목록으로 옮긴다
-  const key = sessionStoreKey();
-  if (key !== "ai-office-sessions:default") {
-    const orphan = localStorage.getItem("ai-office-sessions:default");
-    if (orphan) {
-      try {
-        const merged = [...JSON.parse(orphan), ...JSON.parse(localStorage.getItem(key) || "[]")];
-        localStorage.setItem(key, JSON.stringify(merged));
-        localStorage.removeItem("ai-office-sessions:default");
-      } catch { /* 깨진 값은 그대로 둔다 */ }
-    }
-  }
+$("#new-session-btn")?.addEventListener("click", async () => {
   try {
-    const list = JSON.parse(localStorage.getItem(sessionStoreKey()) || "[]");
-    return Array.isArray(list) ? list : [];
-  } catch { return []; }
-}
-
-function saveSessions(list) {
-  localStorage.setItem(sessionStoreKey(), JSON.stringify(list));
-}
-
-function defaultSessionTitle(items) {
-  const first = items.find((i) => i.source === "web" && i.message && i.message !== "(첨부 파일)");
-  if (first) return snippet(first.message.replace(/@\S+\s*/g, ""), 30) || snippet(first.message, 30);
-  return `${fmtTime(new Date().toISOString())} 대화`;
-}
-
-function renderSessionList() {
-  const list = $("#session-list");
-  list.innerHTML = "";
-  const sessions = loadSessions();
-  if (!sessions.length) {
-    const li = document.createElement("li");
-    li.className = "agenda-empty";
-    li.textContent = "저장한 세션이 없어요. 위에서 현재 대화를 추가해 보세요.";
-    list.appendChild(li);
-    return;
+    const data = await api("/api/chat/sessions", {
+      method: "POST",
+      body: JSON.stringify({ title: "새 세션" }),
+    });
+    if (data?.session?.id) {
+      renderSessions(data.sessions || []);
+      selectSession(data.session.id);
+    }
+  } catch (err) {
+    setStatus("세션 생성 실패: " + err.message);
   }
+});
+
+function renderSessions(sessions) {
+  if (!Array.isArray(sessions) || !sessions.length) {
+    sessions = [{ id: "default", title: "기본 회의실", message_count: 0 }];
+  }
+  sessionsList = sessions;
+  if (!sessions.some((s) => s.id === currentSessionId)) {
+    currentSessionId = "default";
+    localStorage.setItem("ai-office-session-id", currentSessionId);
+  }
+  const activeSess = sessions.find((s) => s.id === currentSessionId) || sessions[0];
+  const pill = $("#active-session-pill");
+  if (pill && activeSess) pill.textContent = activeSess.title;
+
+  const list = $("#session-list");
+  if (!list) return;
+  list.innerHTML = "";
   for (const sess of sessions) {
     const li = document.createElement("li");
-    li.className = "session-item";
-    const open = document.createElement("button");
-    open.type = "button";
-    open.className = "session-open";
-    const title = document.createElement("strong");
-    title.textContent = sess.title;
-    const meta = document.createElement("span");
-    meta.className = "session-meta";
-    meta.textContent = `${fmtTime(sess.created_at)} · 메시지 ${sess.count}개`;
-    open.append(title, meta);
-    open.addEventListener("click", () => showSessionDetail(sess.id));
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "tool danger session-delete";
-    del.textContent = "삭제";
-    del.setAttribute("aria-label", `${sess.title} 세션 삭제`);
-    del.addEventListener("click", () => {
-      if (!confirm(`'${sess.title}' 세션을 이 목록에서 지울까요?\n서버에 있는 원본 대화는 그대로예요.`)) return;
-      saveSessions(loadSessions().filter((x) => x.id !== sess.id));
-      renderSessionList();
+    li.className = "session-row" + (sess.id === currentSessionId ? " active" : "");
+
+    const selBtn = document.createElement("button");
+    selBtn.type = "button";
+    selBtn.className = "session-select";
+    const titleEl = document.createElement("span");
+    titleEl.className = "session-title";
+    titleEl.textContent = sess.title || "새 세션";
+    const metaEl = document.createElement("span");
+    metaEl.className = "session-meta";
+    metaEl.textContent = `메시지 ${sess.message_count ?? 0}건`;
+    selBtn.append(titleEl, metaEl);
+    selBtn.addEventListener("click", () => selectSession(sess.id));
+
+    const actions = document.createElement("div");
+    actions.className = "session-row-actions";
+
+    const renBtn = document.createElement("button");
+    renBtn.type = "button";
+    renBtn.className = "session-act-btn";
+    renBtn.title = "세션 이름 변경";
+    renBtn.textContent = "✎";
+    renBtn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const next = prompt("세션 이름을 입력하세요:", sess.title || "");
+      if (!next || !next.trim() || next.trim() === sess.title) return;
+      try {
+        const res = await api("/api/chat/sessions/rename", {
+          method: "POST",
+          body: JSON.stringify({ id: sess.id, title: next.trim() }),
+        });
+        renderSessions(res.sessions || []);
+      } catch (err) {
+        setStatus("이름 변경 실패: " + err.message);
+      }
     });
-    li.append(open, del);
+    actions.appendChild(renBtn);
+
+    if (sess.id !== "default") {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "session-act-btn del";
+      delBtn.title = "세션 삭제";
+      delBtn.textContent = "✕";
+      delBtn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        if (!confirm(`"${sess.title}" 세션을 삭제할까요?`)) return;
+        try {
+          const res = await api("/api/chat/sessions/delete", {
+            method: "POST",
+            body: JSON.stringify({ id: sess.id }),
+          });
+          if (currentSessionId === sess.id) currentSessionId = "default";
+          renderSessions(res.sessions || []);
+          refreshFeed();
+        } catch (err) {
+          setStatus("세션 삭제 실패: " + err.message);
+        }
+      });
+      actions.appendChild(delBtn);
+    }
+
+    li.append(selBtn, actions);
     list.appendChild(li);
   }
 }
 
-function showSessionList() {
-  openSessionId = null;
-  $("#session-detail-view").hidden = true;
-  $("#session-list-view").hidden = false;
-  $("#session-feed").innerHTML = "";
-  renderSessionList();
-}
+// ------------------------------------------------------------------ 실시간 작업 중 애니메이션 트레이
 
-function showSessionDetail(id) {
-  const sess = loadSessions().find((x) => x.id === id);
-  if (!sess) { showSessionList(); return; }
-  openSessionId = id;
-  $("#session-list-view").hidden = true;
-  $("#session-detail-view").hidden = false;
-  $("#session-detail-title").textContent = sess.title;
-  $("#session-detail-meta").textContent = `${fmtTime(sess.created_at)} 저장 · 메시지 ${sess.count}개`;
-  const box = $("#session-feed");
-  box.innerHTML = "";
-  let lastDayKey = "";
-  for (const item of sess.items) {
-    const refIso = item.replied_at || item.created_at;
-    const dayKey = fmtDayKey(refIso);
-    if (dayKey && dayKey !== lastDayKey) { lastDayKey = dayKey; box.appendChild(dateDivider(refIso)); }
-    const node = feedItemNode(item);
-    if (node) box.appendChild(node);
+function renderActivityTray(items) {
+  const tray = $("#activity-tray");
+  if (!tray) return;
+  const pending = (items || []).filter((i) => i.status === "pending" && !i.passed);
+  if (!pending.length) {
+    tray.hidden = true;
+    tray.innerHTML = "";
+    return;
   }
-  $("#session-detail-view").scrollTop = 0;
+  const seen = new Set();
+  tray.innerHTML = "";
+  for (const item of pending) {
+    if (seen.has(item.source)) continue;
+    seen.add(item.source);
+    const chip = document.createElement("span");
+    chip.className = "activity-chip";
+    const label = document.createElement("span");
+    label.textContent = `${NAMES[item.source] || item.source} 작업 중`;
+    const dots = document.createElement("span");
+    dots.className = "activity-dots";
+    dots.innerHTML = "<span></span><span></span><span></span>";
+    chip.append(label, dots);
+    tray.appendChild(chip);
+  }
+  tray.hidden = false;
 }
 
-$("#sessions-btn").addEventListener("click", () => {
-  showSessionList();
-  sessionPanel.showModal();
-});
-$("#session-back").addEventListener("click", showSessionList);
-$("#session-download").addEventListener("click", () => {
-  const sess = loadSessions().find((x) => x.id === openSessionId);
-  if (!sess) return;
-  const safe = sess.title.replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 40);
-  downloadMarkdown(`ai-office-${safe || "session"}.md`, conversationMarkdown(sess.items));
+// ------------------------------------------------------------------ 오른쪽 워크스페이스 (시각화 · 파일 + 협업 보드)
+
+function setWorkspaceTab(tab) {
+  workspaceTab = tab === "board" ? "board" : "files";
+  const filesTab = $("#ws-tab-files");
+  const boardTab = $("#ws-tab-board");
+  const filesPanel = $("#ws-panel-files");
+  const boardPanel = $("#ws-panel-board");
+  if (filesTab) filesTab.setAttribute("aria-selected", String(workspaceTab === "files"));
+  if (boardTab) boardTab.setAttribute("aria-selected", String(workspaceTab === "board"));
+  if (filesPanel) filesPanel.hidden = workspaceTab !== "files";
+  if (boardPanel) boardPanel.hidden = workspaceTab !== "board";
+}
+$("#ws-tab-files")?.addEventListener("click", () => setWorkspaceTab("files"));
+$("#ws-tab-board")?.addEventListener("click", () => setWorkspaceTab("board"));
+
+const CODE_EXT_MAP = {
+  html: "html", htm: "html", svg: "svg",
+  python: "py", py: "py", javascript: "js", js: "js",
+  typescript: "ts", ts: "ts", json: "json", css: "css",
+  bash: "sh", sh: "sh", zsh: "sh", sql: "sql",
+  swift: "swift", xml: "xml", yaml: "yaml", yml: "yaml",
+};
+
+function extractWorkspaceArtifacts(items) {
+  const out = [];
+  const list = items || [];
+  for (const item of list) {
+    if (item.passed) continue;
+    const author = NAMES[item.source] || item.source || "비서";
+    const ts = item.replied_at || item.created_at || "";
+
+    // 1. 실제 첨부 파일
+    for (const att of (item.attachments || [])) {
+      const id = `att:${item.id}:${att.id}`;
+      const name = att.filename || "attachment";
+      const ext = (name.split(".").pop() || "").toLowerCase();
+      let kind = "file";
+      if (att.kind === "image" || /^(png|jpe?g|gif|webp)$/i.test(ext)) kind = "image";
+      else if (ext === "html" || ext === "htm") kind = "html_url";
+      else if (ext === "svg") kind = "svg_url";
+      out.push({
+        id,
+        name,
+        author,
+        kind,
+        ext: ext || att.kind || "file",
+        url: att.url,
+        content: null,
+        ts,
+      });
+    }
+
+    // 2. 메시지 본문 내 실제 코드/HTML/SVG 펜스 블록 (마크다운 문서 래핑 제외)
+    const bodyText = item.source === "web" ? (item.message || "") : (item.reply || "");
+    const fenceRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
+    let m;
+    let blockIdx = 0;
+    while ((m = fenceRe.exec(bodyText)) !== null) {
+      const langRaw = (m[1] || "").trim().toLowerCase();
+      const code = (m[2] || "").trim();
+      if (!code || code.length < 24) continue;
+      if (langRaw === "markdown" || langRaw === "md" || langRaw === "text" || langRaw === "txt") continue;
+      blockIdx += 1;
+      const ext = CODE_EXT_MAP[langRaw] || (code.startsWith("<!DOCTYPE") || code.startsWith("<html") ? "html" : (code.startsWith("<svg") ? "svg" : (langRaw || "txt")));
+      if (ext === "txt" && !langRaw) continue;
+      const id = `code:${item.id}:${blockIdx}`;
+      const kind = (ext === "html" || ext === "svg") ? ext : "code";
+      const safeAuthor = (item.source || "agent").toLowerCase();
+      out.push({
+        id,
+        name: `${safeAuthor}-file-${blockIdx}.${ext}`,
+        author,
+        kind,
+        ext,
+        url: null,
+        content: code,
+        ts,
+      });
+    }
+  }
+  return out;
+}
+
+function renderWorkspace(items) {
+  const allArtifacts = extractWorkspaceArtifacts(items);
+  const visible = allArtifacts.filter((a) => !dismissedArtifactIds.has(a.id));
+  const hiddenCount = allArtifacts.length - visible.length;
+
+  const badge = $("#workspace-badge");
+  if (badge) {
+    badge.textContent = String(visible.length);
+    badge.hidden = visible.length === 0;
+  }
+
+  // 협업 보드 렌더링
+  renderCollabBoard(items);
+
+  // 선택된 파일 보정
+  if (!selectedArtifactId || !visible.some((a) => a.id === selectedArtifactId)) {
+    selectedArtifactId = visible.length ? visible[visible.length - 1].id : null;
+  }
+
+  const tabsKey = visible.map((a) => a.id).join("|") + "::" + selectedArtifactId + "::" + hiddenCount;
+  if (tabsKey !== lastRenderedArtifactsKey) {
+    lastRenderedArtifactsKey = tabsKey;
+    const tabsWrap = $("#ws-file-tabs-wrap");
+    const tabsEl = $("#ws-file-tabs");
+    const restoreBtn = $("#ws-restore-btn");
+    if (tabsWrap && tabsEl) {
+      tabsWrap.hidden = visible.length === 0 && hiddenCount === 0;
+      tabsEl.innerHTML = "";
+      for (const art of visible) {
+        const chip = document.createElement("div");
+        chip.className = "ws-file-chip" + (art.id === selectedArtifactId ? " active" : "");
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ws-file-chip-btn";
+        btn.textContent = art.name;
+        btn.title = `${art.name} (${art.author})`;
+        btn.addEventListener("click", () => {
+          selectedArtifactId = art.id;
+          renderWorkspace(lastItems);
+        });
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "ws-file-chip-close";
+        closeBtn.title = "이 파일 탭 닫기";
+        closeBtn.setAttribute("aria-label", `${art.name} 닫기`);
+        closeBtn.textContent = "✕";
+        closeBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          dismissedArtifactIds.add(art.id);
+          if (selectedArtifactId === art.id) selectedArtifactId = null;
+          renderWorkspace(lastItems);
+        });
+
+        chip.append(btn, closeBtn);
+        tabsEl.appendChild(chip);
+      }
+      if (restoreBtn) {
+        restoreBtn.hidden = hiddenCount === 0;
+        restoreBtn.textContent = `숨긴 파일 ${hiddenCount}개 복원`;
+      }
+    }
+  }
+
+  const activeArt = visible.find((a) => a.id === selectedArtifactId) || null;
+  const previewKey = activeArt ? `${activeArt.id}:${(activeArt.content || "").length}:${activeArt.url || ""}` : "empty";
+  if (previewKey === lastRenderedPreviewKey) return;
+  lastRenderedPreviewKey = previewKey;
+
+  const toolbar = $("#ws-file-toolbar");
+  const preview = $("#ws-file-preview");
+  if (!preview || !toolbar) return;
+
+  if (!activeArt) {
+    toolbar.hidden = true;
+    preview.innerHTML = `
+      <div class="ws-empty">
+        <p class="ws-empty-title">생성·첨부된 파일이 여기에 표시됩니다</p>
+        <p class="ws-empty-sub">HTML 시각화, SVG, 이미지, 코드 파일 등이 생성되면 바로 미리보고 다운로드할 수 있습니다.</p>
+      </div>`;
+    return;
+  }
+
+  toolbar.hidden = false;
+  $("#ws-file-name").textContent = activeArt.name;
+  $("#ws-file-sub").textContent = `${activeArt.author} · ${activeArt.ext.toUpperCase()}`;
+
+  const copyBtn = $("#ws-copy-btn");
+  const dlBtn = $("#ws-download-btn");
+  if (copyBtn) {
+    copyBtn.hidden = !activeArt.content;
+    copyBtn.onclick = async () => {
+      if (!activeArt.content) return;
+      try {
+        await navigator.clipboard.writeText(activeArt.content);
+        copyBtn.textContent = "복사됨 ✓";
+        setTimeout(() => { copyBtn.textContent = "복사"; }, 1400);
+      } catch {}
+    };
+  }
+  if (dlBtn) {
+    dlBtn.onclick = () => downloadArtifact(activeArt);
+  }
+
+  preview.innerHTML = "";
+  if (activeArt.kind === "html") {
+    const iframe = document.createElement("iframe");
+    iframe.className = "ws-preview-iframe";
+    iframe.setAttribute("sandbox", "allow-scripts");
+    iframe.srcdoc = activeArt.content;
+    preview.appendChild(iframe);
+  } else if (activeArt.kind === "svg") {
+    const iframe = document.createElement("iframe");
+    iframe.className = "ws-preview-iframe";
+    iframe.setAttribute("sandbox", "allow-scripts");
+    iframe.srcdoc = `<!DOCTYPE html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#fff;">${activeArt.content}</body></html>`;
+    preview.appendChild(iframe);
+  } else if (activeArt.kind === "code") {
+    const pre = document.createElement("pre");
+    pre.className = "ws-preview-code";
+    pre.textContent = activeArt.content;
+    preview.appendChild(pre);
+  } else if (activeArt.kind === "image" && activeArt.url) {
+    const wrap = document.createElement("div");
+    wrap.className = "ws-preview-img-wrap";
+    const img = document.createElement("img");
+    img.alt = activeArt.name;
+    fetchAuthBlobUrl(activeArt.url).then((u) => { if (u) img.src = u; });
+    wrap.appendChild(img);
+    preview.appendChild(wrap);
+  } else if (activeArt.url) {
+    const box = document.createElement("div");
+    box.className = "ws-empty";
+    const p1 = document.createElement("p");
+    p1.className = "ws-empty-title";
+    p1.textContent = activeArt.name;
+    const p2 = document.createElement("p");
+    p2.className = "ws-empty-sub";
+    p2.textContent = "오른쪽 위 다운로드 버튼을 눌러 파일을 저장해 확인하세요.";
+    box.append(p1, p2);
+    preview.appendChild(box);
+  }
+}
+
+$("#ws-restore-btn")?.addEventListener("click", () => {
+  dismissedArtifactIds.clear();
+  lastRenderedArtifactsKey = "";
+  renderWorkspace(lastItems);
 });
 
-let addingSession = false;
-$("#session-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (addingSession) return;
-  // 답변 대기 중인 자리표시는 저장하지 않는다
-  const items = lastItems.filter((i) => !(i.status === "pending" && !i.reply && i.source !== "web"));
-  if (!items.length) { setStatus("저장할 대화가 없어요."); return; }
-  const titleInput = $("#session-title");
-  const title = titleInput.value.trim() || defaultSessionTitle(items);
-  if (activeMeetingId &&
-      !confirm("회의가 아직 진행 중이에요. 그래도 지금까지의 대화를 저장하고 대화창을 새로 시작할까요?")) return;
-  const sess = {
-    id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-    title,
-    created_at: new Date().toISOString(),
-    count: items.filter((i) => i.source === "web" || i.reply).length,
-    items: JSON.parse(JSON.stringify(items)),
-  };
-  addingSession = true;
-  $("#session-add").disabled = true;
+async function fetchAuthBlobUrl(urlPath) {
   try {
-    try {
-      saveSessions([sess, ...loadSessions()]);
-    } catch {
-      setStatus("브라우저 저장 공간이 부족해 세션을 저장하지 못했어요. 오래된 세션을 지워 주세요.");
-      return;
-    }
-    titleInput.value = "";
-    renderSessionList();
-    try {
-      await api("/api/chat/clear", { method: "POST", body: "{}" });
-    } catch (err) {
-      setStatus(`세션은 저장했지만 대화창을 비우지 못했어요: ${err.message}`);
-      return;
-    }
-    lastItems = [];
-    clearReplyTarget();
-    pendingAttachments = [];
-    renderAttachBar();
-    sessionPanel.close();
-    feedPinned = true;
-    await refreshFeed();
-    setStatus(`'${title}' 세션으로 저장하고 새 대화를 시작했어요.`);
-  } finally {
-    addingSession = false;
-    $("#session-add").disabled = false;
+    const resp = await fetch(CONFIG.RELAY_URL + urlPath, {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    if (!resp.ok) return null;
+    const blob = await resp.blob();
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
   }
-});
+}
+
+async function downloadArtifact(art) {
+  if (art.content != null) {
+    const mime = art.ext === "html" ? "text/html;charset=utf-8"
+      : art.ext === "svg" ? "image/svg+xml;charset=utf-8"
+      : "text/plain;charset=utf-8";
+    const blob = new Blob([art.content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = art.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    return;
+  }
+  if (art.url) {
+    const url = await fetchAuthBlobUrl(art.url);
+    if (!url) return;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = art.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+}
+
+function renderCollabBoard(items) {
+  const grid = $("#ws-board-grid");
+  if (!grid) return;
+  const agents = ["muse", "gemini", "claude", "antigravity"];
+  grid.innerHTML = "";
+  for (const ag of agents) {
+    const agItems = (items || []).filter((i) => i.source === ag && !i.passed);
+    const pending = agItems.some((i) => i.status === "pending");
+    const lastDone = [...agItems].reverse().find((i) => i.reply || (i.attachments || []).length);
+
+    const card = document.createElement("div");
+    card.className = "board-card " + (pending ? "working" : (lastDone ? "done" : ""));
+
+    const head = document.createElement("div");
+    head.className = "board-card-head";
+    const nameEl = document.createElement("span");
+    nameEl.className = "board-agent";
+    nameEl.textContent = `${AVATARS[ag] || ""} ${NAMES[ag] || ag}`;
+    const stEl = document.createElement("span");
+    stEl.className = "board-status";
+    stEl.textContent = pending ? "작업 중…" : (lastDone ? "응답 완료" : "대기 중");
+    head.append(nameEl, stEl);
+
+    const snip = document.createElement("p");
+    snip.className = "board-snippet";
+    snip.textContent = lastDone
+      ? (lastDone.reply || "(첨부 파일)").replace(/\s+/g, " ").slice(0, 180)
+      : "이 세션에서 아직 발언이 없습니다.";
+
+    card.append(head, snip);
+    if (lastDone) {
+      const t = document.createElement("span");
+      t.className = "board-time";
+      t.textContent = fmtShortTime(lastDone.replied_at || lastDone.created_at);
+      card.appendChild(t);
+    }
+    grid.appendChild(card);
+  }
+}
 
 // ------------------------------------------------------------------ 새 버전 알림
-// GitHub Pages는 index.html을 브라우저에 최대 10분 캐시한다. 그래서 배포 직후 새로고침해도
-// 옛 화면이 뜰 수 있다. 가끔 캐시를 건너뛴 index.html을 받아 app.js 버전이 바뀌었으면 알려 준다.
-
 const APP_VERSION = (document.currentScript?.src.match(/[?&]v=([^&#]+)/) || [])[1] || "";
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 let lastUpdateCheck = 0;
 
 async function checkForUpdate() {
-  if (!APP_VERSION || !$("#update-bar").hidden) return;
+  if (!APP_VERSION || !$("#update-bar") || !$("#update-bar").hidden) return;
   if (Date.now() - lastUpdateCheck < 60 * 1000) return;
   lastUpdateCheck = Date.now();
   try {
@@ -1514,7 +1850,7 @@ async function checkForUpdate() {
   } catch { /* 오프라인이면 다음에 다시 */ }
 }
 
-$("#update-reload").addEventListener("click", () => location.reload());
+$("#update-reload")?.addEventListener("click", () => location.reload());
 setInterval(() => { if (!document.hidden) checkForUpdate(); }, UPDATE_CHECK_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
 checkForUpdate();
