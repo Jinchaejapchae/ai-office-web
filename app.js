@@ -1431,6 +1431,7 @@ $("#new-session-btn")?.addEventListener("click", async () => {
     if (data?.session?.id) {
       renderSessions(data.sessions || []);
       selectSession(data.session.id);
+      showToast("새 세션을 만들었습니다.");
     }
   } catch (err) {
     const msg = String(err.message || "");
@@ -1490,6 +1491,7 @@ function renderSessions(sessions) {
           body: JSON.stringify({ id: sess.id, title: next.trim() }),
         });
         renderSessions(res.sessions || []);
+        showToast("세션 이름을 변경했습니다.");
       } catch (err) {
         setStatus("이름 변경 실패: " + err.message);
       }
@@ -1522,6 +1524,9 @@ function renderSessions(sessions) {
         lastFeedSig = "";
         renderSessions(nextList);
         refreshFeed();
+        showToast(res.reset_only
+          ? "마지막 세션의 대화를 비우고 초기화했습니다."
+          : `'${sess.title}' 세션을 삭제했습니다.`);
       } catch (err) {
         const msg = String(err.message || "");
         setStatus(msg.includes("Not Found") || msg.includes("404")
@@ -2038,5 +2043,18 @@ inputEl?.addEventListener("input", () => {
   inputEl.style.height = "auto";
   inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + "px";
 });
+
+let toastTimer = null;
+function showToast(message) {
+  const box = $("#toast-banner");
+  const txt = $("#toast-text");
+  if (!box || !txt) return;
+  txt.textContent = message;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    box.hidden = true;
+  }, 3500);
+}
 
 boot();

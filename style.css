@@ -1966,3 +1966,26 @@ button.tool:active,
   }
 }
 
+/* 대화 입력창 바로 위 둥근 네모 상태 토스트 (세션 생성·삭제·저장 알림) */
+#toast-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--success-soft);
+  border: 1px solid rgba(52, 199, 89, 0.34);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  animation: gentlePopIn var(--dur-med) var(--ease-snappy);
+}
+#toast-banner .toast-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--success);
+  flex: none;
+}
+
+
