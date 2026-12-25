@@ -1396,7 +1396,10 @@ $("#new-session-btn")?.addEventListener("click", async () => {
       selectSession(data.session.id);
     }
   } catch (err) {
-    setStatus("세션 생성 실패: " + err.message);
+    const msg = String(err.message || "");
+    setStatus(msg.includes("Not Found") || msg.includes("404")
+      ? "릴레이 서버(Render)에 세션 API가 아직 배포되지 않았어요. Render에서 Deploy latest commit을 눌러주세요."
+      : "세션 생성 실패: " + msg);
   }
 });
 
@@ -1456,29 +1459,40 @@ function renderSessions(sessions) {
     });
     actions.appendChild(renBtn);
 
-    if (sess.id !== "default") {
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "session-act-btn del";
-      delBtn.title = "세션 삭제";
-      delBtn.textContent = "✕";
-      delBtn.addEventListener("click", async (ev) => {
-        ev.stopPropagation();
-        if (!confirm(`"${sess.title}" 세션을 삭제할까요?`)) return;
-        try {
-          const res = await api("/api/chat/sessions/delete", {
-            method: "POST",
-            body: JSON.stringify({ id: sess.id }),
-          });
-          if (currentSessionId === sess.id) currentSessionId = "default";
-          renderSessions(res.sessions || []);
-          refreshFeed();
-        } catch (err) {
-          setStatus("세션 삭제 실패: " + err.message);
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "session-act-btn del";
+    const isLast = sessions.length <= 1;
+    delBtn.title = isLast ? "세션 비우기 · 초기화" : "세션 삭제";
+    delBtn.setAttribute("aria-label", isLast ? `${sess.title} 초기화` : `${sess.title} 삭제`);
+    delBtn.textContent = "🗑";
+    delBtn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const q = isLast
+        ? `마지막 세션 "${sess.title}"의 대화를 비우고 초기화할까요?`
+        : `"${sess.title}" 세션을 삭제할까요?`;
+      if (!confirm(q)) return;
+      try {
+        const res = await api("/api/chat/sessions/delete", {
+          method: "POST",
+          body: JSON.stringify({ id: sess.id }),
+        });
+        const nextList = res.sessions || [];
+        if (currentSessionId === sess.id || !nextList.some((x) => x.id === currentSessionId)) {
+          currentSessionId = res.next_session_id || (nextList[0]?.id) || "default";
+          localStorage.setItem("ai-office-session-id", currentSessionId);
         }
-      });
-      actions.appendChild(delBtn);
-    }
+        lastFeedSig = "";
+        renderSessions(nextList);
+        refreshFeed();
+      } catch (err) {
+        const msg = String(err.message || "");
+        setStatus(msg.includes("Not Found") || msg.includes("404")
+          ? "릴레이 서버(Render)에 세션 API가 아직 배포되지 않았어요. Render에서 Deploy latest commit을 눌러주세요."
+          : "세션 삭제 실패: " + msg);
+      }
+    });
+    actions.appendChild(delBtn);
 
     li.append(selBtn, actions);
     list.appendChild(li);
