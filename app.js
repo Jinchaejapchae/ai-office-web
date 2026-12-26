@@ -2529,25 +2529,15 @@ function saveCustomBridgeRepo(name) {
   }
 }
 
-function renderCodeBridgeBar() {
-  const agentBtn = $("#cb-agent-btn");
-  const modeBtn = $("#cb-mode-btn");
+function renderCodeBridgeSettings() {
   const repoSel = $("#cb-repo-select");
-  const hintEl = $("#cb-hint");
-  if (!agentBtn || !modeBtn || !repoSel) return;
-
-  const isAgy = bridgeAgent === "antigravity";
-  agentBtn.textContent = isAgy ? "Antigravity" : "Claude";
-  agentBtn.className = `cb-pill ${isAgy ? "cb-agent-antigravity" : "cb-agent-claude"}`;
-
-  modeBtn.textContent = bridgeWorkMode ? "[작업] 즉시" : "승인 후 작업";
-  modeBtn.className = `cb-pill ${bridgeWorkMode ? "cb-mode-work" : "cb-mode-read"}`;
-
-  if (hintEl) {
-    hintEl.textContent = bridgeWorkMode
-      ? "전용 ai-office/* 브랜치 즉시 실행 · push 안 함"
-      : "수정 요청 시 먼저 승인 확인 후 실행";
-  }
+  document.querySelectorAll('input[name="cb-agent"]').forEach((el) => {
+    el.checked = el.value === bridgeAgent;
+  });
+  document.querySelectorAll('input[name="cb-mode"]').forEach((el) => {
+    el.checked = el.value === (bridgeWorkMode ? "work" : "read");
+  });
+  if (!repoSel) return;
 
   const prevRepo = localStorage.getItem("ai-office-cb-repo") || "EarthCity";
   const repos = loadBridgeRepos();
@@ -2618,16 +2608,20 @@ async function sendQuickBridgeAction(agentSource, command, toastText) {
   }
 }
 
-$("#cb-agent-btn")?.addEventListener("click", () => {
-  bridgeAgent = bridgeAgent === "claude" ? "antigravity" : "claude";
-  localStorage.setItem("ai-office-cb-agent", bridgeAgent);
-  renderCodeBridgeBar();
+document.querySelectorAll('input[name="cb-agent"]').forEach((el) => {
+  el.addEventListener("change", () => {
+    if (!el.checked) return;
+    bridgeAgent = el.value === "antigravity" ? "antigravity" : "claude";
+    localStorage.setItem("ai-office-cb-agent", bridgeAgent);
+  });
 });
 
-$("#cb-mode-btn")?.addEventListener("click", () => {
-  bridgeWorkMode = !bridgeWorkMode;
-  localStorage.setItem("ai-office-cb-mode", bridgeWorkMode ? "work" : "read");
-  renderCodeBridgeBar();
+document.querySelectorAll('input[name="cb-mode"]').forEach((el) => {
+  el.addEventListener("change", () => {
+    if (!el.checked) return;
+    bridgeWorkMode = el.value === "work";
+    localStorage.setItem("ai-office-cb-mode", bridgeWorkMode ? "work" : "read");
+  });
 });
 
 $("#cb-repo-select")?.addEventListener("change", (ev) => {
@@ -2639,15 +2633,17 @@ $("#cb-repo-select")?.addEventListener("change", (ev) => {
       saveCustomBridgeRepo(clean);
       localStorage.setItem("ai-office-cb-repo", clean);
     }
-    renderCodeBridgeBar();
+    renderCodeBridgeSettings();
     return;
   }
   localStorage.setItem("ai-office-cb-repo", sel.value);
+});
+
+$("#cb-insert-btn")?.addEventListener("click", () => {
+  if (settingsDialog?.open) settingsDialog.close();
   applyCodeBridgePrefix();
 });
 
-$("#cb-insert-btn")?.addEventListener("click", applyCodeBridgePrefix);
-
-renderCodeBridgeBar();
+renderCodeBridgeSettings();
 
 boot();
