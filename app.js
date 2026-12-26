@@ -408,6 +408,7 @@ function renderFeed(data) {
   renderAgendas(data.agendas || []);
   renderActivityTray(items);
   renderWorkspace(items);
+  renderCLISessionsMenu(items);
   const feed = $("#feed");
   syncFeedNodes(feed, items);
   // 대화가 하나도 없으면 빈 화면 가운데에 첫 질문을 띄운다
@@ -2613,6 +2614,56 @@ $("#cb-repo-select")?.addEventListener("change", (ev) => {
 });
 
 $("#cb-insert-btn")?.addEventListener("click", applyCodeBridgePrefix);
+
+function renderCLISessionsMenu(items) {
+  const sel = $("#cb-cli-select");
+  if (!sel) return;
+  const found = [];
+  const seen = new Set();
+  for (const it of [...(items || [])].reverse()) {
+    const txt = String(it.reply || "");
+    if (!txt) continue;
+    const matches = txt.matchAll(/\b(claude --resume [A-Za-z0-9_.:-]+|agy --conversation [A-Za-z0-9_.:-]+)/g);
+    for (const m of matches) {
+      const cmd = m[1];
+      if (seen.has(cmd)) continue;
+      seen.add(cmd);
+      const isAgy = cmd.startsWith("agy ");
+      const shortId = cmd.split(/\s+/).pop().slice(0, 10);
+      found.push({ cmd, label: `${isAgy ? "Antigravity" : "Claude"} (${shortId}…)` });
+      if (found.length >= 10) break;
+    }
+    if (found.length >= 10) break;
+  }
+  sel.innerHTML = "";
+  const head = document.createElement("option");
+  head.value = "";
+  head.textContent = found.length ? `CLI 이어하기 (${found.length})` : "CLI 이어하기 (없음)";
+  sel.appendChild(head);
+  for (const row of found) {
+    const opt = document.createElement("option");
+    opt.value = row.cmd;
+    opt.textContent = `${row.label} — 복사`;
+    sel.appendChild(opt);
+  }
+  sel.classList.toggle("has-items", found.length > 0);
+  sel.value = "";
+}
+
+$("#cb-cli-select")?.addEventListener("change", async (ev) => {
+  const sel = ev.target;
+  const cmd = sel.value;
+  sel.value = "";
+  if (!cmd) return;
+  try {
+    await navigator.clipboard.writeText(cmd);
+    showToast(`터미널 이어하기 명령을 복사했습니다 (${cmd})`);
+  } catch {
+    window.prompt("아래 터미널 이어하기 명령을 복사하세요:", cmd);
+  }
+});
+
 renderCodeBridgeBar();
+renderCLISessionsMenu([]);
 
 boot();
