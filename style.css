@@ -2020,6 +2020,91 @@ button.tool:active,
   flex: none;
 }
 
+#code-bridge-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.cb-label {
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+.cb-pill {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  transition: transform var(--dur-fast) var(--ease-snappy), background var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.cb-pill:active { transform: scale(0.96); }
+.cb-pill.cb-agent-claude {
+  background: rgba(217, 119, 6, 0.13);
+  border-color: rgba(217, 119, 6, 0.36);
+  color: #b45309;
+}
+.cb-pill.cb-agent-antigravity {
+  background: rgba(59, 130, 246, 0.13);
+  border-color: rgba(59, 130, 246, 0.36);
+  color: #1d4ed8;
+}
+.cb-pill.cb-mode-work {
+  background: rgba(234, 88, 12, 0.15);
+  border-color: rgba(234, 88, 12, 0.42);
+  color: #c2410c;
+}
+@media (prefers-color-scheme: dark) {
+  .cb-pill.cb-agent-claude { color: #fbbf24; }
+  .cb-pill.cb-agent-antigravity { color: #60a5fa; }
+  .cb-pill.cb-mode-work { color: #fb923c; }
+}
+:root[data-theme="dark"] .cb-pill.cb-agent-claude { color: #fbbf24; }
+:root[data-theme="dark"] .cb-pill.cb-agent-antigravity { color: #60a5fa; }
+:root[data-theme="dark"] .cb-pill.cb-mode-work { color: #fb923c; }
+.cb-select {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  max-width: 170px;
+  cursor: pointer;
+}
+.cb-insert-btn {
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) ease;
+}
+.cb-insert-btn:active { transform: scale(0.96); }
+.cb-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .cb-hint { display: none; }
+}
+
 
 
 /* 비서 상태 배지 · 운영자 고지 · 역할 키 안내 */
