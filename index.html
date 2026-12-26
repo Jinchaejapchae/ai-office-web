@@ -16,11 +16,13 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261226e">
+<link rel="stylesheet" href="style.css?v=20261226f">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
     if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    const st = localStorage.getItem("ai-office-style-preset") || "apple";
+    if (st === "warm" || st === "linear") document.documentElement.dataset.style = st;
   })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" defer crossorigin="anonymous" onload="window.hydratePendingMath && window.hydratePendingMath()"></script>
@@ -372,6 +374,15 @@
       </div>
     </section>
 
+    <section class="setting-group" id="style-preset-row" aria-labelledby="lbl-style-preset">
+      <h2 class="setting-label" id="lbl-style-preset">화면 테마</h2>
+      <div class="checklist checklist-3col">
+        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="apple" checked><span class="theme-swatch swatch-apple"></span><span>Apple 기본</span></label>
+        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="warm"><span class="theme-swatch swatch-warm"></span><span>Claude 웜</span></label>
+        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="linear"><span class="theme-swatch swatch-linear"></span><span>Linear 정밀</span></label>
+      </div>
+    </section>
+
     <section class="setting-group" id="code-bridge-settings" aria-labelledby="lbl-code-bridge">
       <h2 class="setting-label" id="lbl-code-bridge">로컬 코드 연동</h2>
       <div class="checklist checklist-2col">
@@ -413,6 +424,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261226e"></script>
+<script src="app.js?v=20261226f"></script>
 </body>
 </html>

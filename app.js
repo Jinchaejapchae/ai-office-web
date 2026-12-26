@@ -1774,34 +1774,87 @@ function renderSessions(sessions) {
   }
 }
 
-// ------------------------------------------------------------------ 실시간 작업 중 애니메이션 트레이
+// ------------------------------------------------------------------ 실시간 작업 진행 1줄 상태바
 
-function renderActivityTray(items) {
+let activityTimerId = null;
+let activityPendingCache = [];
+
+function activityPhaseLabel(item, elapsedSec) {
+  const src = item.source || "";
+  const msg = String(item.message || "").toLowerCase();
+  const isSearch = msg.includes("검색") || msg.includes("조사") || msg.includes("찾") || msg.includes("자료");
+  let stages;
+  if (src === "gemini" || isSearch) stages = ["자료 검색 중", "핵심 내용 정리 중", "답변 다듬는 중"];
+  else if (src === "claude") stages = ["요청 분석 중", "작업 처리 중", "답변 정리 중"];
+  else if (src === "antigravity") stages = ["구조 파악 중", "기술 검토 · 작업 중", "결과 정리 중"];
+  else if (src === "muse") stages = ["안건 확인 중", "역할 조율 중", "정리 작성 중"];
+  else stages = ["내용 확인 중", "작업 진행 중", "답변 정리 중"];
+  return stages[Math.min(stages.length - 1, Math.max(0, Math.floor(elapsedSec / 7)))];
+}
+
+function paintActivityStatusLine() {
   const tray = $("#activity-tray");
   if (!tray) return;
-  const pending = (items || []).filter((i) => i.status === "pending" && !i.passed);
-  if (!pending.length) {
+  const unique = activityPendingCache;
+  if (!unique.length) {
     tray.hidden = true;
     tray.innerHTML = "";
+    if (activityTimerId) {
+      clearInterval(activityTimerId);
+      activityTimerId = null;
+    }
     return;
   }
-  const seen = new Set();
+  const starts = unique
+    .map((it) => Date.parse(it.created_at || ""))
+    .filter((ts) => Number.isFinite(ts));
+  const earliest = starts.length ? Math.min(...starts) : Date.now();
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - earliest) / 1000));
+
+  const summary = unique.length === 1
+    ? `${NAMES[unique[0].source] || unique[0].source} · ${activityPhaseLabel(unique[0], elapsedSec)}`
+    : `${unique.slice(0, 3).map((u) => NAMES[u.source] || u.source).join(", ")} 작업 중 (${unique.length}명)`;
+
   tray.innerHTML = "";
+  const dot = document.createElement("span");
+  dot.className = "activity-pulse";
+
+  const avatars = document.createElement("span");
+  avatars.className = "activity-avatars";
+  for (const u of unique.slice(0, 3)) {
+    avatars.appendChild(createAgentBadge(u.source, "agent-badge-xs"));
+  }
+
+  const textEl = document.createElement("span");
+  textEl.className = "activity-summary";
+  textEl.textContent = summary;
+
+  tray.append(dot, avatars, textEl);
+  if (elapsedSec > 0) {
+    const timeEl = document.createElement("span");
+    timeEl.className = "activity-elapsed";
+    timeEl.textContent = elapsedSec >= 30
+      ? `· ${elapsedSec}초 · 평소보다 조금 걸리고 있어요`
+      : `· ${elapsedSec}초`;
+    tray.appendChild(timeEl);
+  }
+  tray.hidden = false;
+}
+
+function renderActivityTray(items) {
+  const pending = (items || []).filter((i) => i.status === "pending" && !i.passed);
+  const seen = new Set();
+  const unique = [];
   for (const item of pending) {
     if (seen.has(item.source)) continue;
     seen.add(item.source);
-    const chip = document.createElement("span");
-    chip.className = "activity-chip";
-    chip.appendChild(createAgentBadge(item.source, "agent-badge-xs"));
-    const label = document.createElement("span");
-    label.textContent = `${NAMES[item.source] || item.source} 작업 중`;
-    const dots = document.createElement("span");
-    dots.className = "activity-dots";
-    dots.innerHTML = "<span></span><span></span><span></span>";
-    chip.append(label, dots);
-    tray.appendChild(chip);
+    unique.push(item);
   }
-  tray.hidden = false;
+  activityPendingCache = unique;
+  paintActivityStatusLine();
+  if (unique.length && !activityTimerId) {
+    activityTimerId = setInterval(paintActivityStatusLine, 1000);
+  }
 }
 
 // ------------------------------------------------------------------ 오른쪽 워크스페이스 (시각화 · 파일 + 협업 보드)
@@ -2472,6 +2525,22 @@ function applyTheme(mode) {
     btn.title = THEME_LABELS[next];
   }
 }
+function applyStylePreset(preset) {
+  const clean = (preset === "warm" || preset === "linear") ? preset : "apple";
+  if (clean === "apple") delete document.documentElement.dataset.style;
+  else document.documentElement.dataset.style = clean;
+  localStorage.setItem("ai-office-style-preset", clean);
+  document.querySelectorAll('input[name="style-preset"]').forEach((el) => {
+    el.checked = el.value === clean;
+  });
+}
+document.querySelectorAll('input[name="style-preset"]').forEach((el) => {
+  el.addEventListener("change", () => {
+    if (el.checked) applyStylePreset(el.value);
+  });
+});
+applyStylePreset(localStorage.getItem("ai-office-style-preset") || "apple");
+
 applyTheme(localStorage.getItem("ai-office-theme") || "auto");
 $("#theme-btn")?.addEventListener("click", () => {
   const cur = localStorage.getItem("ai-office-theme") || "auto";
