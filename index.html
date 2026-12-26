@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261226b">
+<link rel="stylesheet" href="style.css?v=20261226c">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -152,12 +152,11 @@
         </div>
 
         <div id="code-bridge-bar" aria-label="코드 연동 퀵바">
-          <span class="cb-label">코드 연동</span>
           <button type="button" id="cb-agent-btn" class="cb-pill cb-agent-claude" title="Claude / Antigravity 전환">Claude</button>
-          <button type="button" id="cb-mode-btn" class="cb-pill cb-mode-read" title="읽기 전용 / [작업] 브랜치 모드 전환">코드 읽기</button>
+          <button type="button" id="cb-mode-btn" class="cb-pill cb-mode-read" title="승인 후 작업 / [작업] 즉시 전환">승인 후 작업</button>
           <select id="cb-repo-select" class="cb-select" aria-label="연결할 저장소 선택"></select>
-          <button type="button" id="cb-insert-btn" class="cb-insert-btn" title="선택한 코드 연동 접두어를 입력창에 넣기">입력창에 넣기</button>
-          <span id="cb-hint" class="cb-hint">읽기 전용 · vault 차단</span>
+          <button type="button" id="cb-insert-btn" class="cb-insert-btn" title="선택한 코드 연동 접두어를 입력창에 넣기">넣기</button>
+          <select id="cb-cli-select" class="cb-select cb-cli-select" aria-label="CLI 이어하기 명령 복사" title="터미널 claude --resume / agy --conversation 명령 복사"></select>
         </div>
 
         <form id="composer">
@@ -405,6 +404,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261226b"></script>
+<script src="app.js?v=20261226c"></script>
 </body>
 </html>
