@@ -611,6 +611,27 @@ function bubble(source, text, item, pending = false) {
     }
     body.appendChild(row);
   }
+  if (!pending && (source === "claude" || source === "antigravity") && cleanedText.includes("로컬 작업 승인 대기")) {
+    const actRow = document.createElement("div");
+    actRow.className = "approval-action-row";
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "approval-btn-ok";
+    okBtn.textContent = "✓ 승인 · 바로 실행";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "approval-btn-cancel";
+    cancelBtn.textContent = "취소";
+    const run = async (approved) => {
+      okBtn.disabled = true;
+      cancelBtn.disabled = true;
+      await sendQuickApproval(source, approved);
+    };
+    okBtn.addEventListener("click", () => run(true));
+    cancelBtn.addEventListener("click", () => run(false));
+    actRow.append(okBtn, cancelBtn);
+    body.appendChild(actRow);
+  }
   const attached = attachmentBlock(item);
   if (attached) body.appendChild(attached);
   inner.append(meta, body);
@@ -2484,13 +2505,13 @@ function renderCodeBridgeBar() {
   agentBtn.textContent = isAgy ? "Antigravity" : "Claude";
   agentBtn.className = `cb-pill ${isAgy ? "cb-agent-antigravity" : "cb-agent-claude"}`;
 
-  modeBtn.textContent = bridgeWorkMode ? "[작업] 브랜치" : "코드 읽기";
+  modeBtn.textContent = bridgeWorkMode ? "[작업] 즉시" : "승인 후 작업";
   modeBtn.className = `cb-pill ${bridgeWorkMode ? "cb-mode-work" : "cb-mode-read"}`;
 
   if (hintEl) {
     hintEl.textContent = bridgeWorkMode
-      ? "전용 ai-office/* 브랜치 · push 안 함"
-      : "읽기 전용(--add-dir) · vault 차단";
+      ? "전용 ai-office/* 브랜치 즉시 실행 · push 안 함"
+      : "수정 요청 시 먼저 승인 확인 후 실행";
   }
 
   const prevRepo = localStorage.getItem("ai-office-cb-repo") || "EarthCity";
@@ -2514,7 +2535,7 @@ function applyCodeBridgePrefix() {
   const repoSel = $("#cb-repo-select");
   if (!input || !repoSel) return;
   const repo = repoSel.value && repoSel.value !== "__add__" ? repoSel.value : "";
-  const mention = bridgeAgent === "antigravity" ? "@안티그래비티" : "@클로드";
+  const mention = bridgeAgent === "antigravity" ? "@Antigravity" : "@Claude";
   const parts = [mention];
   if (bridgeWorkMode) parts.push("[작업]");
   if (repo) parts.push(repo);
@@ -2533,6 +2554,34 @@ function applyCodeBridgePrefix() {
   input.dispatchEvent(new Event("input"));
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
+}
+
+async function sendQuickApproval(agentSource, approved) {
+  if (sending) return;
+  const mention = agentSource === "antigravity" ? "@Antigravity" : "@Claude";
+  const message = approved ? `${mention} 승인` : `${mention} 취소`;
+  const payload = {
+    message,
+    participants: [agentSource],
+    meeting_turns: 1,
+    target: agentSource,
+    mention_only: true,
+    session_id: currentSessionId,
+  };
+  if (activeMeetingId) payload.meeting_id = activeMeetingId;
+  sending = true;
+  updateSendState();
+  try {
+    await api("/api/chat/send", { method: "POST", body: JSON.stringify(payload) });
+    showToast(approved ? `${mention} 로컬 작업을 승인해 바로 실행을 요청했습니다` : `${mention} 대기 중인 작업을 취소했습니다`);
+    feedPinned = true;
+    refreshFeed();
+  } catch (err) {
+    setStatus(err.message);
+  } finally {
+    sending = false;
+    updateSendState();
+  }
 }
 
 $("#cb-agent-btn")?.addEventListener("click", () => {
