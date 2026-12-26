@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261225g">
+<link rel="stylesheet" href="style.css?v=20261226a">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -149,6 +149,15 @@
         <div id="toast-banner" role="status" aria-live="polite" hidden>
           <svg class="toast-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.61-4.8 5.4a1 1 0 0 1-1.46.04l-2.3-2.2a1 1 0 1 1 1.38-1.44l1.56 1.49 4.13-4.64a1 1 0 1 1 1.49 1.35Z"/></svg>
           <span id="toast-text"></span>
+        </div>
+
+        <div id="code-bridge-bar" aria-label="코드 연동 퀵바">
+          <span class="cb-label">코드 연동</span>
+          <button type="button" id="cb-agent-btn" class="cb-pill cb-agent-claude" title="Claude / Antigravity 전환">Claude</button>
+          <button type="button" id="cb-mode-btn" class="cb-pill cb-mode-read" title="읽기 전용 / [작업] 브랜치 모드 전환">코드 읽기</button>
+          <select id="cb-repo-select" class="cb-select" aria-label="연결할 저장소 선택"></select>
+          <button type="button" id="cb-insert-btn" class="cb-insert-btn" title="선택한 코드 연동 접두어를 입력창에 넣기">입력창에 넣기</button>
+          <span id="cb-hint" class="cb-hint">읽기 전용 · vault 차단</span>
         </div>
 
         <form id="composer">
@@ -396,6 +405,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261225g"></script>
+<script src="app.js?v=20261226a"></script>
 </body>
 </html>

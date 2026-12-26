@@ -2442,4 +2442,128 @@ function showToast(message) {
   }, 3500);
 }
 
+// ------------------------------------------------------------------ 코드 연동 퀵바 (Claude Code · Antigravity CLI)
+
+const DEFAULT_BRIDGE_REPOS = [
+  "EarthCity", "Aether", "Claude-config", "WatchList",
+  "mallang-blocks", "shift-calendar", "Ppoyo",
+  "ArchiveTools", "AtmoTable", "Instron", "OCS_Alarm",
+  "docutrans", "shaheen-pe-pfd", "shiftAlarm",
+];
+let bridgeAgent = localStorage.getItem("ai-office-cb-agent") || "claude";
+let bridgeWorkMode = localStorage.getItem("ai-office-cb-mode") === "work";
+
+function loadBridgeRepos() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("ai-office-cb-repos") || "[]");
+    if (Array.isArray(saved) && saved.length) {
+      return [...new Set([...DEFAULT_BRIDGE_REPOS, ...saved.map(String).filter(Boolean)])];
+    }
+  } catch {}
+  return [...DEFAULT_BRIDGE_REPOS];
+}
+
+function saveCustomBridgeRepo(name) {
+  const clean = String(name || "").trim().replace(/\s+/g, "");
+  if (!clean) return;
+  const list = loadBridgeRepos();
+  if (!list.includes(clean)) {
+    list.push(clean);
+    localStorage.setItem("ai-office-cb-repos", JSON.stringify(list));
+  }
+}
+
+function renderCodeBridgeBar() {
+  const agentBtn = $("#cb-agent-btn");
+  const modeBtn = $("#cb-mode-btn");
+  const repoSel = $("#cb-repo-select");
+  const hintEl = $("#cb-hint");
+  if (!agentBtn || !modeBtn || !repoSel) return;
+
+  const isAgy = bridgeAgent === "antigravity";
+  agentBtn.textContent = isAgy ? "Antigravity" : "Claude";
+  agentBtn.className = `cb-pill ${isAgy ? "cb-agent-antigravity" : "cb-agent-claude"}`;
+
+  modeBtn.textContent = bridgeWorkMode ? "[작업] 브랜치" : "코드 읽기";
+  modeBtn.className = `cb-pill ${bridgeWorkMode ? "cb-mode-work" : "cb-mode-read"}`;
+
+  if (hintEl) {
+    hintEl.textContent = bridgeWorkMode
+      ? "전용 ai-office/* 브랜치 · push 안 함"
+      : "읽기 전용(--add-dir) · vault 차단";
+  }
+
+  const prevRepo = localStorage.getItem("ai-office-cb-repo") || "EarthCity";
+  const repos = loadBridgeRepos();
+  repoSel.innerHTML = "";
+  for (const r of repos) {
+    const opt = document.createElement("option");
+    opt.value = r;
+    opt.textContent = r;
+    repoSel.appendChild(opt);
+  }
+  const addOpt = document.createElement("option");
+  addOpt.value = "__add__";
+  addOpt.textContent = "+ 저장소 직접 추가…";
+  repoSel.appendChild(addOpt);
+  repoSel.value = repos.includes(prevRepo) ? prevRepo : repos[0];
+}
+
+function applyCodeBridgePrefix() {
+  const input = $("#input");
+  const repoSel = $("#cb-repo-select");
+  if (!input || !repoSel) return;
+  const repo = repoSel.value && repoSel.value !== "__add__" ? repoSel.value : "";
+  const mention = bridgeAgent === "antigravity" ? "@안티그래비티" : "@클로드";
+  const parts = [mention];
+  if (bridgeWorkMode) parts.push("[작업]");
+  if (repo) parts.push(repo);
+  const prefix = parts.join(" ") + " ";
+
+  let rest = input.value || "";
+  const knownRepos = loadBridgeRepos().map((r) => r.toLowerCase());
+  const headMatch = rest.match(/^\s*@(?:클로드|안티그래비티|안티|claude|antigravity)\s+(?:\[작업\]\s+)?(?:([A-Za-z0-9_.-]+)\s+)?/i);
+  if (headMatch) {
+    const maybeRepo = (headMatch[1] || "").toLowerCase();
+    if (headMatch[0].includes("[작업]") || (maybeRepo && knownRepos.includes(maybeRepo))) {
+      rest = rest.slice(headMatch[0].length);
+    }
+  }
+  input.value = prefix + rest.trimStart();
+  input.dispatchEvent(new Event("input"));
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+$("#cb-agent-btn")?.addEventListener("click", () => {
+  bridgeAgent = bridgeAgent === "claude" ? "antigravity" : "claude";
+  localStorage.setItem("ai-office-cb-agent", bridgeAgent);
+  renderCodeBridgeBar();
+});
+
+$("#cb-mode-btn")?.addEventListener("click", () => {
+  bridgeWorkMode = !bridgeWorkMode;
+  localStorage.setItem("ai-office-cb-mode", bridgeWorkMode ? "work" : "read");
+  renderCodeBridgeBar();
+});
+
+$("#cb-repo-select")?.addEventListener("change", (ev) => {
+  const sel = ev.target;
+  if (sel.value === "__add__") {
+    const custom = window.prompt("연결할 로컬 git 저장소 이름을 입력하세요 (예: MyRepo):");
+    if (custom && custom.trim()) {
+      const clean = custom.trim().replace(/\s+/g, "");
+      saveCustomBridgeRepo(clean);
+      localStorage.setItem("ai-office-cb-repo", clean);
+    }
+    renderCodeBridgeBar();
+    return;
+  }
+  localStorage.setItem("ai-office-cb-repo", sel.value);
+  applyCodeBridgePrefix();
+});
+
+$("#cb-insert-btn")?.addEventListener("click", applyCodeBridgePrefix);
+renderCodeBridgeBar();
+
 boot();
