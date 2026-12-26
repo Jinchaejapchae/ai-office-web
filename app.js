@@ -1778,6 +1778,47 @@ function renderSessions(sessions) {
 
 let activityTimerId = null;
 let activityPendingCache = [];
+let activityAllPending = [];
+let cancellingPending = false;
+
+async function cancelPendingItems() {
+  if (cancellingPending || !activityAllPending.length) return;
+  cancellingPending = true;
+  paintActivityStatusLine();
+  const pendingCopy = [...activityAllPending];
+  const ids = pendingCopy.map((i) => i.id).filter(Boolean);
+  let ok = false;
+  try {
+    await api("/api/chat/cancel", {
+      method: "POST",
+      body: JSON.stringify({ ids, session_id: currentSessionId }),
+    });
+    ok = true;
+  } catch (err) {
+    const msg = String(err?.message || "");
+    if (msg.includes("Not Found") || msg.includes("404")) {
+      const mids = [...new Set(pendingCopy.map((i) => i.meeting_id).filter(Boolean))];
+      for (const mid of mids) {
+        try {
+          await api("/api/chat/end", { method: "POST", body: JSON.stringify({ meeting_id: mid }) });
+          ok = true;
+        } catch {}
+      }
+    } else {
+      setStatus("지시 중지 실패: " + msg);
+    }
+  } finally {
+    cancellingPending = false;
+  }
+  if (ok) {
+    showToast("대기 중인 지시를 즉시 중지했습니다");
+    lastFeedSig = "";
+    lastFeedEtag = "";
+    refreshFeed();
+  } else {
+    paintActivityStatusLine();
+  }
+}
 
 function activityPhaseLabel(item, elapsedSec) {
   const src = item.source || "";
@@ -1838,11 +1879,21 @@ function paintActivityStatusLine() {
       : `· ${elapsedSec}초`;
     tray.appendChild(timeEl);
   }
+
+  const stopBtn = document.createElement("button");
+  stopBtn.type = "button";
+  stopBtn.className = "activity-stop-btn";
+  stopBtn.disabled = cancellingPending;
+  stopBtn.textContent = cancellingPending ? "중지 중…" : "⏹ 중지";
+  stopBtn.title = "무한 대기 중인 지시를 즉시 중지";
+  stopBtn.addEventListener("click", cancelPendingItems);
+  tray.appendChild(stopBtn);
   tray.hidden = false;
 }
 
 function renderActivityTray(items) {
   const pending = (items || []).filter((i) => i.status === "pending" && !i.passed);
+  activityAllPending = pending;
   const seen = new Set();
   const unique = [];
   for (const item of pending) {
