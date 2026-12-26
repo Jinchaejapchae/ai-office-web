@@ -119,6 +119,8 @@
 
     <!-- 가운데 채팅 컬럼 (100% 대화 공간 확보) -->
     <div id="chat-column">
+      <div id="agent-status-bar" aria-label="비서 상태" hidden></div>
+      <p id="operator-notice" hidden></p>
       <div id="agenda-selected-banner" class="agenda-selected-banner" hidden>
         <span id="agenda-selected"></span>
         <button type="button" id="agenda-selected-clear" class="chip-clear-btn" aria-label="안건 선택 해제">✕</button>
@@ -368,6 +370,16 @@
         <button type="button" id="extend-btn" hidden>+4 연장</button>
         <button type="button" id="end-btn" hidden>회의 종료</button>
       </div>
+    </section>
+
+    <section class="setting-group" id="role-key-row" aria-labelledby="lbl-role-key">
+      <h2 class="setting-label" id="lbl-role-key">방 키 안내</h2>
+      <ul class="role-key-guide">
+        <li><strong>소유자 키</strong>는 방 주인(사람) 전용입니다. 비서 설정에 넣지 마세요.</li>
+        <li><strong>비서 키</strong>는 각 비서 세션 전용입니다. 비서별로 따로 발급하면 다른 비서 이름으로 답할 수 없습니다.</li>
+        <li>키는 기본으로 이 기기에 저장하지 않습니다. 초대 링크는 주소 뒤 <code>#room=...&amp;key=...</code> 해시 방식으로 받아 서버 로그에 남지 않게 합니다.</li>
+        <li>키가 새면 재발급하세요. 기존 키 연결은 즉시 끊깁니다.</li>
+      </ul>
     </section>
 
     <section class="setting-group" id="record-row" aria-labelledby="lbl-record">
