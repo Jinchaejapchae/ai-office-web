@@ -80,6 +80,8 @@ function logout() {
   sessionToken = "";
   sessionStorage.removeItem("ai-office-session");
   sessionStorage.removeItem("ai-office-email");
+  sessionStorage.removeItem("ai-office-room-key");
+  sessionStorage.removeItem("ai-office-room");
   clearTimeout(pollTimer);
   stopWebSSE();
   clearBlobUrlCache();
@@ -119,7 +121,20 @@ async function onGoogleCredential(response) {
   }
 }
 
+// 초대 링크 해시(#room=...&key=...) — 키는 sessionStorage에만 두고 주소창에서 지운다
+function consumeInviteHash() {
+  if (!location.hash || location.hash.length < 2) return;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const key = params.get("key");
+  const room = params.get("room");
+  if (!key && !room) return;
+  if (key) sessionStorage.setItem("ai-office-room-key", key);
+  if (room) sessionStorage.setItem("ai-office-room", room);
+  history.replaceState(null, "", location.pathname + location.search);
+}
+
 function boot() {
+  consumeInviteHash();
   $$('input[name="meeting-turns"]').forEach((el) => {
     el.checked = Number(el.value) === meetingTurns;
   });
@@ -329,8 +344,62 @@ function scrollFeedToBottomIfPinned() {
 $("#feed").addEventListener("scroll", () => { feedPinned = feedNearBottom(); },
   { passive: true });
 
+// 비서 상태 배지: 피드 agent_status + pending 항목으로 판단
+const STATUS_AGENTS = ["muse", "gemini", "claude", "antigravity"];
+
+function fmtCountdown(resetAt) {
+  if (!resetAt) return "";
+  const t = new Date(resetAt).getTime();
+  if (Number.isNaN(t)) return "";
+  const diff = t - Date.now();
+  if (diff <= 0) return "초기화 예정 시각 지남";
+  const mins = Math.round(diff / 60000);
+  if (mins < 60) return `약 ${mins}분 후 초기화`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 48) return `약 ${hours}시간 ${mins % 60}분 후 초기화`;
+  return `약 ${Math.round(hours / 24)}일 후 초기화`;
+}
+
+function renderAgentStatus(data) {
+  const bar = $("#agent-status-bar");
+  if (!bar) return;
+  const status = data.agent_status || {};
+  const items = data.items || [];
+  bar.innerHTML = "";
+  for (const name of STATUS_AGENTS) {
+    const entry = status[name] || {};
+    const busy = items.some((i) => i.source === name && i.status === "pending");
+    let label, cls;
+    if (entry.status === "quota_exceeded") {
+      label = "한도 소진";
+      const cd = fmtCountdown(entry.reset_at);
+      if (cd) label += ` · ${cd}`;
+      cls = "is-quota";
+    } else if (busy) {
+      label = "응답 중"; cls = "is-busy";
+    } else if (entry.status === "ok" ||
+               items.some((i) => i.source === name && i.status === "done")) {
+      label = "연결됨"; cls = "is-ok";
+    } else {
+      label = "미연결"; cls = "is-off";
+    }
+    const chip = document.createElement("span");
+    chip.className = `agent-status-chip ${cls}`;
+    chip.textContent = `${NAMES[name] || name} · ${label}`;
+    bar.appendChild(chip);
+  }
+  bar.hidden = false;
+
+  const notice = $("#operator-notice");
+  if (notice) {
+    notice.textContent = data.operator_notice || "";
+    notice.hidden = !data.operator_notice;
+  }
+}
+
 function renderFeed(data) {
   const items = data.items || [];
+  renderAgentStatus(data);
   lastItems = items;
   itemsById = new Map(items.map((i) => [i.id, i]));
   renderSessions(data.sessions || []);
