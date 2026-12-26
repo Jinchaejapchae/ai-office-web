@@ -2095,19 +2095,6 @@ button.tool:active,
   transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) ease;
 }
 .cb-insert-btn:active { transform: scale(0.96); }
-.cb-cli-select {
-  margin-left: auto;
-  max-width: 190px;
-}
-.cb-cli-select.has-items {
-  background: rgba(99, 102, 241, 0.12);
-  border-color: rgba(99, 102, 241, 0.36);
-  color: #4f46e5;
-}
-@media (prefers-color-scheme: dark) {
-  .cb-cli-select.has-items { color: #a5b4fc; }
-}
-:root[data-theme="dark"] .cb-cli-select.has-items { color: #a5b4fc; }
 .cb-hint {
   margin-left: auto;
   font-size: 11.5px;
@@ -2135,8 +2122,19 @@ button.tool:active,
   cursor: pointer;
   transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) ease;
 }
-.approval-btn-ok:active { transform: scale(0.96); }
-.approval-btn-ok:disabled, .approval-btn-cancel:disabled { opacity: 0.5; cursor: default; }
+.approval-btn-pr {
+  border: 1px solid rgba(99, 102, 241, 0.42);
+  background: rgba(99, 102, 241, 0.14);
+  color: #4f46e5;
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) ease;
+}
+.approval-btn-ok:active, .approval-btn-pr:active { transform: scale(0.96); }
+.approval-btn-ok:disabled, .approval-btn-pr:disabled, .approval-btn-cancel:disabled { opacity: 0.5; cursor: default; }
 .approval-btn-cancel {
   border: 1px solid var(--border);
   background: var(--bg-subtle);
@@ -2151,8 +2149,10 @@ button.tool:active,
 .approval-btn-cancel:active { transform: scale(0.96); }
 @media (prefers-color-scheme: dark) {
   .approval-btn-ok { color: #4ade80; }
+  .approval-btn-pr { color: #a5b4fc; }
 }
 :root[data-theme="dark"] .approval-btn-ok { color: #4ade80; }
+:root[data-theme="dark"] .approval-btn-pr { color: #a5b4fc; }
 
 
 
