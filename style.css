@@ -2105,6 +2105,42 @@ button.tool:active,
   .cb-hint { display: none; }
 }
 
+.approval-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.approval-btn-ok {
+  border: 1px solid rgba(52, 199, 89, 0.45);
+  background: var(--success-soft);
+  color: #15803d;
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) ease;
+}
+.approval-btn-ok:active { transform: scale(0.96); }
+.approval-btn-ok:disabled, .approval-btn-cancel:disabled { opacity: 0.5; cursor: default; }
+.approval-btn-cancel {
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) ease;
+}
+.approval-btn-cancel:active { transform: scale(0.96); }
+@media (prefers-color-scheme: dark) {
+  .approval-btn-ok { color: #4ade80; }
+}
+:root[data-theme="dark"] .approval-btn-ok { color: #4ade80; }
+
 
 
 /* 비서 상태 배지 · 운영자 고지 · 역할 키 안내 */
