@@ -2021,3 +2021,25 @@ button.tool:active,
 }
 
 
+
+/* 비서 상태 배지 · 운영자 고지 · 역할 키 안내 */
+#agent-status-bar {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 8px 12px 0;
+}
+.agent-status-chip {
+  font-size: 12px; padding: 3px 10px; border-radius: 999px;
+  background: var(--bg-subtle); color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+.agent-status-chip.is-ok { background: var(--success-soft); color: var(--success); }
+.agent-status-chip.is-busy { background: var(--accent-soft); color: var(--accent-text); }
+.agent-status-chip.is-quota { background: var(--warning-soft); color: var(--warning); }
+.agent-status-chip.is-off { color: var(--text-tertiary); }
+#operator-notice {
+  margin: 6px 12px 0; font-size: 12px; color: var(--text-tertiary);
+}
+.role-key-guide {
+  margin: 0; padding-left: 18px; font-size: 13px;
+  color: var(--text-secondary); line-height: 1.6;
+}
