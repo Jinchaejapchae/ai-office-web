@@ -397,6 +397,16 @@
       <p id="notify-status-hint" class="cb-settings-hint"></p>
     </section>
 
+    <section class="setting-group" id="local-exec-settings" aria-labelledby="lbl-local-exec">
+      <h2 class="setting-label" id="lbl-local-exec">로컬 실행 권한 (영상·파일 편집)</h2>
+      <div class="checklist checklist-3col">
+        <label class="check-item"><input type="radio" name="local-exec-mode" value="off"><span>대화 전용</span></label>
+        <label class="check-item"><input type="radio" name="local-exec-mode" value="approve" checked><span>승인 후 실행</span></label>
+        <label class="check-item"><input type="radio" name="local-exec-mode" value="allow"><span>바로 허용</span></label>
+      </div>
+      <p id="local-exec-hint" class="cb-settings-hint">영상·파일 편집 요청 시 승인 버튼을 눌러 바로 실행합니다 (결제·메일·키는 항상 차단).</p>
+    </section>
+
     <section class="setting-group" id="agent-connect-section" aria-labelledby="lbl-agent-connect">
       <div class="connect-head">
         <h2 class="setting-label" id="lbl-agent-connect">비서 로그인 · 연결 설정</h2>
@@ -478,6 +488,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261227b"></script>
+<script src="app.js?v=20261227c"></script>
 </body>
 </html>

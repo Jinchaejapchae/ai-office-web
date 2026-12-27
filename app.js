@@ -884,6 +884,9 @@ async function loadFeed() {
     const wasFailing = pollFailures > 0;
     pollFailures = 0;
     const sig = etag || JSON.stringify(data);
+    if (data && data.local_exec && typeof syncLocalExecUI === "function") {
+      syncLocalExecUI(data.local_exec);
+    }
     if (sig !== lastFeedSig || wasFailing) {
       lastFeedSig = sig;
       renderFeed(data);
@@ -3209,6 +3212,42 @@ $("#notify-test-btn")?.addEventListener("click", async () => {
       : "각 비서 답변이 오면 바로 알림을 보내드려요.",
     `test-${Date.now()}`
   );
+});
+
+const LOCAL_EXEC_CAPTIONS = {
+  off: "파일 다운로드·편집 등 로컬 실행을 끕니다.",
+  approve: "영상·파일 편집 요청 시 승인 버튼을 눌러 바로 실행합니다.",
+  allow: "격리 폴더 내 영상·파일 편집/생성을 확인 없이 바로 실행합니다 (결제·메일·키는 항상 차단).",
+};
+
+function syncLocalExecUI(mode) {
+  const norm = (mode === "off" || mode === "allow") ? mode : "approve";
+  $$('input[name="local-exec-mode"]').forEach((el) => { el.checked = (el.value === norm); });
+  const hint = $("#local-exec-hint");
+  if (hint) hint.textContent = LOCAL_EXEC_CAPTIONS[norm];
+}
+
+$$('input[name="local-exec-mode"]').forEach((el) => {
+  el.addEventListener("change", async () => {
+    if (!el.checked || !sessionToken) return;
+    const mode = el.value;
+    syncLocalExecUI(mode);
+    try {
+      const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/room-policy", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`,
+        },
+        body: JSON.stringify({ local_exec: mode }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const label = mode === "allow" ? "바로 허용" : (mode === "off" ? "대화 전용" : "승인 후 실행");
+      setStatus(`로컬 실행 권한이 '${label}'으로 변경됐어요.`);
+    } catch (e) {
+      setStatus(`로컬 실행 권한 저장 실패: ${e.message || e}`, true);
+    }
+  });
 });
 
 ensureServiceWorker().then(() => {
