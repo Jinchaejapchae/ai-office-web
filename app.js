@@ -2901,20 +2901,20 @@ function buildConnectSnippet(agentId, method, providerKey) {
   if (method === "cli") {
     if (agentId === "gpt") {
       return {
-        cmd: "npm install -g @openai/codex && codex login --device-auth && sudo systemctl restart ai-office-poller",
-        hint: "ChatGPT 구독 계정으로 로그인합니다 (맥북은 codex login, 오라클 SSH는 --device-auth).",
+        cmd: "command -v codex >/dev/null 2>&1 || npm install -g @openai/codex; codex login --device-auth && sudo systemctl restart ai-office-poller",
+        hint: "ChatGPT 구독 계정으로 로그인합니다 (미설치 시 자동 설치, 맥북은 codex login).",
       };
     }
     if (agentId === "claude") {
       return {
-        cmd: "claude auth login && sudo systemctl restart ai-office-poller",
-        hint: "Claude Pro/Max 구독 계정으로 로그인합니다.",
+        cmd: "export PATH=\"$HOME/.local/bin:$PATH\"; command -v claude >/dev/null 2>&1 || curl -fsSL https://claude.ai/install.sh | bash; export PATH=\"$HOME/.local/bin:$PATH\"; claude auth login",
+        hint: "Claude Pro/Max 구독 계정 로그인 (claude CLI 미설치 시 자동으로 먼저 설치합니다).",
       };
     }
     if (agentId === "antigravity") {
       return {
-        cmd: "agy login --no-browser && sudo systemctl restart ai-office-poller",
-        hint: "Google Antigravity 계정으로 로그인합니다 (맥북은 agy login).",
+        cmd: "export PATH=\"$HOME/.local/bin:$HOME/.antigravity/antigravity/bin:$PATH\"; command -v agy >/dev/null 2>&1 || curl -fsSL https://antigravity.google/cli/install.sh | bash; export PATH=\"$HOME/.local/bin:$HOME/.antigravity/antigravity/bin:$PATH\"; agy login",
+        hint: "Google Antigravity 계정 로그인 (agy CLI 미설치 시 자동으로 먼저 설치, 오라클 SSH는 agy login --no-browser).",
       };
     }
     if (agentId === "gemini") {
