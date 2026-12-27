@@ -89,6 +89,7 @@ function logout() {
   $("#feed").innerHTML = "";
   $("#feed").classList.remove("is-empty");
   if ($("#settings-dialog")?.open) $("#settings-dialog").close();
+  if ($("#family-invite-section")) $("#family-invite-section").hidden = true;
   if ($("#info-dialog")?.open) $("#info-dialog").close();
   feedNodes.clear();
   ackSent.clear();
@@ -163,6 +164,7 @@ const settingsDialog = $("#settings-dialog");
 
 $("#settings-btn").addEventListener("click", () => {
   settingsDialog.showModal();
+  loadFamilyInviteSection();
 });
 
 // Fallback for browsers without <dialog closedby="any"> support (e.g. Safari)
@@ -3254,6 +3256,116 @@ ensureServiceWorker().then(() => {
   updateNotifyUI();
   if ("Notification" in window && Notification.permission === "granted" && notifyMode !== "off") {
     syncPushSubscription(false);
+  }
+});
+
+// ------------------------------------------------------------------ 가족 · 지인 원클릭 초대 (관리자 전용)
+let lastInviteText = "";
+
+function buildInviteGuideText(email) {
+  const webUrl = `${location.origin}${location.pathname}`;
+  return [
+    `[AI 비서실 초대] ${email} 전용 방이 준비됐어요!`,
+    `1. 아래 링크를 Safari/Chrome에서 열기: ${webUrl}`,
+    `2. '${email}' 구글 계정으로 로그인 1번만 누르면 끝! (앱 설치·비밀번호 입력 없음)`,
+    "3. 아이폰은 공유 → '홈 화면에 추가', 맥 Safari는 파일 → 'Dock에 추가'하면 앱처럼 바로 열립니다.",
+  ].join("\n");
+}
+
+function renderInvitedRooms(rooms) {
+  const box = $("#invite-rooms-list");
+  if (!box) return;
+  box.textContent = "";
+  const dynamic = (rooms || []).filter((r) => r && r.kind === "dynamic");
+  if (!dynamic.length) return;
+  for (const r of dynamic) {
+    const row = document.createElement("div");
+    row.className = "invite-item";
+    const main = document.createElement("span");
+    main.className = "invite-item-main";
+    main.textContent = r.owner_email ? `${r.owner_email} (${r.room})` : r.room;
+    const badge = document.createElement("span");
+    const museReady = Array.isArray(r.agent_sources) && r.agent_sources.includes("muse");
+    badge.className = `agent-status-chip ${museReady ? "is-on" : "is-off"}`;
+    badge.textContent = museReady ? "뮤즈 연결됨" : "1분 내 연결";
+    row.append(main, badge);
+    box.appendChild(row);
+  }
+}
+
+async function loadFamilyInviteSection() {
+  const sec = $("#family-invite-section");
+  if (!sec || !sessionToken) {
+    if (sec) sec.hidden = true;
+    return;
+  }
+  try {
+    const resp = await fetch(CONFIG.RELAY_URL + "/api/admin/rooms", {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    if (!resp.ok) {
+      sec.hidden = true;
+      return;
+    }
+    const data = await resp.json();
+    sec.hidden = false;
+    renderInvitedRooms(data.rooms);
+  } catch {
+    sec.hidden = true;
+  }
+}
+
+async function createFamilyInvite() {
+  const input = $("#invite-email-input");
+  const hint = $("#invite-hint");
+  const copyBox = $("#invite-copy-box");
+  const copyMsg = $("#invite-copy-msg");
+  if (!input || !sessionToken) return;
+  const email = input.value.trim().toLowerCase();
+  if (!email || !email.includes("@") || !email.split("@")[1].includes(".")) {
+    if (hint) hint.textContent = "올바른 Gmail 주소를 입력해 주세요 (예: user@gmail.com).";
+    return;
+  }
+  const btn = $("#invite-create-btn");
+  if (btn) btn.disabled = true;
+  if (hint) hint.textContent = "전용 방을 만드는 중...";
+  try {
+    const resp = await fetch(CONFIG.RELAY_URL + "/api/admin/rooms", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ owner_email: email }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data.detail || `HTTP ${resp.status}`);
+    }
+    input.value = "";
+    lastInviteText = buildInviteGuideText(email);
+    if (hint) hint.textContent = `✓ '${data.room}' 전용 방 생성 완료! 1분 안에 Oracle이 뮤즈·비서를 자동 연결합니다.`;
+    if (copyMsg) copyMsg.textContent = `${email}님께 아래 안내를 보내고 구글 로그인만 하시면 됩니다.`;
+    if (copyBox) copyBox.hidden = false;
+    loadFamilyInviteSection();
+  } catch (e) {
+    if (hint) hint.textContent = `초대 실패: ${e.message || e}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+$("#invite-create-btn")?.addEventListener("click", createFamilyInvite);
+$("#invite-email-input")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); createFamilyInvite(); }
+});
+$("#invite-copy-btn")?.addEventListener("click", async () => {
+  if (!lastInviteText) return;
+  try {
+    await navigator.clipboard.writeText(lastInviteText);
+    setStatus("초대 안내와 링크를 복사했어요! 카톡/문자로 바로 보내세요.");
+  } catch {
+    setStatus("복사에 실패했어요. 링크: " + location.origin + location.pathname, true);
   }
 });
 

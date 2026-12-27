@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261227a">
+<link rel="stylesheet" href="style.css?v=20261227b">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -407,6 +407,25 @@
       <p id="local-exec-hint" class="cb-settings-hint">영상·파일 편집 요청 시 승인 버튼을 눌러 바로 실행합니다 (결제·메일·키는 항상 차단).</p>
     </section>
 
+    <section class="setting-group" id="family-invite-section" aria-labelledby="lbl-family-invite" hidden>
+      <div class="connect-head">
+        <h2 class="setting-label" id="lbl-family-invite">가족 · 지인 원클릭 초대 (관리자)</h2>
+        <span class="agent-status-chip is-on">자동 연결</span>
+      </div>
+      <div class="invite-row">
+        <input type="email" id="invite-email-input" class="invite-input" placeholder="초대할 Gmail 주소 (예: user@gmail.com)" autocomplete="off">
+        <button type="button" id="invite-create-btn" class="cb-insert-btn">초대 방 만들기</button>
+      </div>
+      <p id="invite-hint" class="cb-settings-hint">이메일만 넣으면 전용 방이 생기고, 1분 안에 Oracle이 뮤즈·비서를 자동 연결합니다.</p>
+      <div id="invite-copy-box" class="invite-copy-box" hidden>
+        <p id="invite-copy-msg" class="cb-settings-hint"></p>
+        <div class="connect-actions">
+          <button type="button" id="invite-copy-btn" class="tool">초대 안내·링크 복사</button>
+        </div>
+      </div>
+      <div id="invite-rooms-list" class="invite-list" aria-live="polite"></div>
+    </section>
+
     <section class="setting-group" id="agent-connect-section" aria-labelledby="lbl-agent-connect">
       <div class="connect-head">
         <h2 class="setting-label" id="lbl-agent-connect">비서 로그인 · 연결 설정</h2>
@@ -488,6 +507,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261227c"></script>
+<script src="app.js?v=20261227d"></script>
 </body>
 </html>
