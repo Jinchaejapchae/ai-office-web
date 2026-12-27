@@ -192,8 +192,38 @@ function updateSettingsBadge() {
   btn.setAttribute("aria-label", `회의 설정 (${modeText})`);
 }
 
+const PARTICIPANTS_STORAGE_KEY = "ai-office-participants-v1";
+const ALL_AGENT_ORDER = ["muse", "gemini", "claude", "antigravity", "gpt", "pickle", "rok", "click", "butjjang", "bird"];
+let lastStatusData = { agent_status: {}, items: [] };
+
+function restoreSavedParticipants() {
+  try {
+    const raw = localStorage.getItem(PARTICIPANTS_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!Array.isArray(saved) || !saved.length) return;
+    const set = new Set(saved);
+    $$(".participant-check").forEach((el) => { el.checked = set.has(el.value); });
+  } catch {}
+}
+
+function saveParticipants() {
+  try {
+    localStorage.setItem(PARTICIPANTS_STORAGE_KEY, JSON.stringify(selectedParticipants()));
+  } catch {}
+}
+
+function onParticipantsChanged() {
+  saveParticipants();
+  updateSettingsBadge();
+  renderAgentStatus(lastStatusData);
+  renderAgentConnectPanel();
+}
+
+restoreSavedParticipants();
+
 $$(".participant-check").forEach((input) =>
-  input.addEventListener("change", updateSettingsBadge));
+  input.addEventListener("change", onParticipantsChanged));
 
 $$('input[name="chat-mode"]').forEach((input) =>
   input.addEventListener("change", () => {
@@ -211,6 +241,7 @@ $$('input[name="chat-mode"]').forEach((input) =>
     $("#turn-row").hidden = !activeMeetingId;
     $("#discussion-row").hidden = !isMeeting;
     updateSettingsBadge();
+    renderAgentStatus(lastStatusData);
   }));
 
 $$('input[name="one-on-one-agent"]').forEach((input) =>
@@ -218,6 +249,7 @@ $$('input[name="one-on-one-agent"]').forEach((input) =>
     if (!input.checked) return;
     oneOnOneTarget = input.value;
     updateSettingsBadge();
+    renderAgentStatus(lastStatusData);
   }));
 
 $$('input[name="meeting-turns"]').forEach((input) =>
@@ -344,8 +376,67 @@ function scrollFeedToBottomIfPinned() {
 $("#feed").addEventListener("scroll", () => { feedPinned = feedNearBottom(); },
   { passive: true });
 
-// 비서 상태 배지: 피드 agent_status + pending 항목으로 판단
-const STATUS_AGENTS = ["muse", "gemini", "claude", "antigravity"];
+// 비서 상태 배지: 설정에서 선택한 기본+추가 비서를 대화창 상단에 실시간 표시
+const CORE_STATUS_AGENTS = ["muse", "gemini", "claude", "antigravity"];
+
+function visibleStatusAgents(data) {
+  const active = new Set();
+  if (mode === "one-on-one" && oneOnOneTarget) {
+    active.add(oneOnOneTarget);
+  } else {
+    const picked = selectedParticipants();
+    (picked.length ? picked : CORE_STATUS_AGENTS).forEach((id) => active.add(id));
+  }
+  const items = (data && data.items) || [];
+  for (const it of items) {
+    if (it && it.status === "pending" && it.source && it.source !== "web") {
+      active.add(it.source);
+    }
+  }
+  return ALL_AGENT_ORDER.filter((id) => active.has(id));
+}
+
+function agentStatusSummary(name, data) {
+  const status = (data && data.agent_status) || {};
+  const items = (data && data.items) || [];
+  const entry = status[name] || {};
+  const busy = items.some((i) => i.source === name && i.status === "pending");
+  if (entry.status === "quota_exceeded") {
+    let label = "한도 소진";
+    const cd = fmtCountdown(entry.reset_at);
+    if (cd) label += ` · ${cd}`;
+    return { label, cls: "is-quota" };
+  }
+  if (busy) return { label: "응답 중", cls: "is-busy" };
+  if (entry.status === "ok" || items.some((i) => i.source === name && i.status === "done")) {
+    return { label: "연결됨", cls: "is-ok" };
+  }
+  return { label: "미연결", cls: "is-off" };
+}
+
+function insertAgentMention(name) {
+  const input = $("#input");
+  if (!input) return;
+  const item = MENTION_ITEMS.find((m) => m.id === name);
+  const tag = item ? item.insert : `@${NAMES[name] || name} `;
+  const cur = input.value;
+  const prefix = cur && !/\s$/.test(cur) ? " " : "";
+  input.value = cur + prefix + tag;
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function openAgentConnect(agentId) {
+  const sel = $("#connect-agent-select");
+  if (sel && agentId) {
+    sel.value = agentId;
+    applyDefaultConnectMethod(agentId);
+  }
+  renderAgentConnectPanel();
+  if (settingsDialog && !settingsDialog.open) settingsDialog.showModal();
+  const sec = $("#agent-connect-section");
+  if (sec) sec.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
 
 function fmtCountdown(resetAt) {
   if (!resetAt) return "";
@@ -361,40 +452,42 @@ function fmtCountdown(resetAt) {
 }
 
 function renderAgentStatus(data) {
+  if (data) lastStatusData = data;
   const bar = $("#agent-status-bar");
   if (!bar) return;
-  const status = data.agent_status || {};
-  const items = data.items || [];
+  const agents = visibleStatusAgents(lastStatusData);
   bar.innerHTML = "";
-  for (const name of STATUS_AGENTS) {
-    const entry = status[name] || {};
-    const busy = items.some((i) => i.source === name && i.status === "pending");
-    let label, cls;
-    if (entry.status === "quota_exceeded") {
-      label = "한도 소진";
-      const cd = fmtCountdown(entry.reset_at);
-      if (cd) label += ` · ${cd}`;
-      cls = "is-quota";
-    } else if (busy) {
-      label = "응답 중"; cls = "is-busy";
-    } else if (entry.status === "ok" ||
-               items.some((i) => i.source === name && i.status === "done")) {
-      label = "연결됨"; cls = "is-ok";
-    } else {
-      label = "미연결"; cls = "is-off";
-    }
-    const chip = document.createElement("span");
+  for (const name of agents) {
+    const { label, cls } = agentStatusSummary(name, lastStatusData);
+    const chip = document.createElement("button");
+    chip.type = "button";
     chip.className = `agent-status-chip ${cls}`;
-    chip.textContent = `${NAMES[name] || name} · ${label}`;
+    chip.title = `${NAMES[name] || name} 호출하기 (@멘션 입력)`;
+    const mainTxt = document.createElement("span");
+    mainTxt.textContent = `${NAMES[name] || name} · ${label}`;
+    chip.appendChild(mainTxt);
+    if (cls === "is-off") {
+      const loginTag = document.createElement("span");
+      loginTag.className = "agent-chip-login";
+      loginTag.textContent = "연결";
+      loginTag.title = `${NAMES[name] || name} 로그인 · 연결 설정 열기`;
+      loginTag.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openAgentConnect(name);
+      });
+      chip.appendChild(loginTag);
+    }
+    chip.addEventListener("click", () => insertAgentMention(name));
     bar.appendChild(chip);
   }
   bar.hidden = false;
 
   const notice = $("#operator-notice");
   if (notice) {
-    notice.textContent = data.operator_notice || "";
-    notice.hidden = !data.operator_notice;
+    notice.textContent = (lastStatusData && lastStatusData.operator_notice) || "";
+    notice.hidden = !(lastStatusData && lastStatusData.operator_notice);
   }
+  renderAgentConnectPanel();
 }
 
 function renderFeed(data) {
@@ -1128,9 +1221,12 @@ function updateMentionMenu() {
   const q = m[1].toLowerCase();
   const atPos = before.lastIndexOf("@");
   mentionRange = { start: atPos, end: pos };
-  mentionMatches = q
-    ? MENTION_ITEMS.filter((it) => it.kw.some((k) => k.includes(q)))
-    : MENTION_ITEMS.slice(0, 5);
+  if (q) {
+    mentionMatches = MENTION_ITEMS.filter((it) => it.kw.some((k) => k.includes(q)));
+  } else {
+    const activeIds = new Set(visibleStatusAgents(lastStatusData));
+    mentionMatches = MENTION_ITEMS.filter((it) => it.id === "all" || activeIds.has(it.id));
+  }
   mentionIdx = 0;
   renderMentionMenu();
 }
@@ -2765,5 +2861,361 @@ $("#cb-insert-btn")?.addEventListener("click", () => {
 });
 
 renderCodeBridgeSettings();
+
+// ------------------------------------------------------------------ 비서 로그인 · 연결 설정 (사용자 선택형)
+const API_PROVIDERS = {
+  openai: { label: "OpenAI", base_url: "https://api.openai.com/v1", model: "gpt-5.4-mini" },
+  gemini: { label: "Google Gemini API", base_url: "", model: "gemini-3.5-flash-lite" },
+  xai: { label: "xAI Grok", base_url: "https://api.x.ai/v1", model: "grok-4-fast" },
+  perplexity: { label: "Perplexity", base_url: "https://api.perplexity.ai", model: "sonar-pro" },
+  openrouter: { label: "OpenRouter", base_url: "https://openrouter.ai/api/v1", model: "openrouter/auto" },
+};
+
+function defaultConnectMethodFor(agentId) {
+  if (agentId === "muse") return "relay";
+  if (agentId === "gemini") return "api";
+  if (agentId === "claude" || agentId === "antigravity" || agentId === "gpt") return "cli";
+  return "api";
+}
+
+function defaultProviderFor(agentId) {
+  if (agentId === "gemini") return "gemini";
+  if (agentId === "gpt") return "openai";
+  if (agentId === "pickle") return "xai";
+  if (agentId === "rok") return "perplexity";
+  return "openrouter";
+}
+
+function applyDefaultConnectMethod(agentId) {
+  const defMethod = defaultConnectMethodFor(agentId);
+  const radio = $(`input[name="connect-method"][value="${defMethod}"]`);
+  if (radio) radio.checked = true;
+  const provSel = $("#connect-provider-select");
+  if (provSel) provSel.value = defaultProviderFor(agentId);
+}
+
+function buildConnectSnippet(agentId, method, providerKey) {
+  const name = NAMES[agentId] || agentId;
+  const relay = (typeof RELAY_URL === "string" && RELAY_URL) ? RELAY_URL.replace(/\/$/, "") : "https://ai-office-relay.duckdns.org";
+
+  if (method === "cli") {
+    if (agentId === "gpt") {
+      return {
+        cmd: "npm install -g @openai/codex && codex login --device-auth && sudo systemctl restart ai-office-poller",
+        hint: "ChatGPT 구독 계정으로 로그인합니다 (맥북은 codex login, 오라클 SSH는 --device-auth).",
+      };
+    }
+    if (agentId === "claude") {
+      return {
+        cmd: "claude auth login && sudo systemctl restart ai-office-poller",
+        hint: "Claude Pro/Max 구독 계정으로 로그인합니다.",
+      };
+    }
+    if (agentId === "antigravity") {
+      return {
+        cmd: "agy login --no-browser && sudo systemctl restart ai-office-poller",
+        hint: "Google Antigravity 계정으로 로그인합니다 (맥북은 agy login).",
+      };
+    }
+    if (agentId === "gemini") {
+      return {
+        cmd: "umask 077 && read -rs -p 'Gemini API Key: ' K && printf '%s\\n' \"$K\" > ~/.config/ai-office/gemini_api_key && unset K && sudo systemctl restart ai-office-poller",
+        hint: "개인 계정은 Gemini CLI 구글 로그인이 종료되어 Gemini API 키 방식을 권장합니다.",
+      };
+    }
+    return {
+      cmd: `python3 ~/ai-office-tools/auto_responder.py --check`,
+      hint: `${name}은 전용 CLI가 없어 'API 키 연결' 또는 '릴레이 봇' 방식을 선택해 연결하세요.`,
+    };
+  }
+
+  if (method === "api") {
+    const prov = API_PROVIDERS[providerKey] || API_PROVIDERS.openai;
+    if (agentId === "gemini" || providerKey === "gemini") {
+      if (agentId === "gemini") {
+        return {
+          cmd: "umask 077 && read -rs -p 'Gemini API Key: ' K && printf '%s\\n' \"$K\" > ~/.config/ai-office/gemini_api_key && unset K && sudo systemctl restart ai-office-poller",
+          hint: "키가 화면에 보이지 않고 chmod 600 파일에만 안전 저장됩니다.",
+        };
+      }
+    }
+    if (agentId === "gpt" && providerKey === "openai") {
+      return {
+        cmd: "umask 077 && read -rs -p 'OpenAI API Key: ' K && printf '%s\\n' \"$K\" > ~/.config/ai-office/openai_api_key && unset K && sudo systemctl restart ai-office-poller",
+        hint: "OpenAI API 키를 ~/.config/ai-office/openai_api_key (chmod 600)에 저장합니다.",
+      };
+    }
+    const modeVal = providerKey === "gemini" ? "gemini_api" : "openai_compat";
+    const cmd = `python3 -c 'import getpass,json,os,pathlib; p=pathlib.Path.home()/".config/ai-office/agent_profiles.json"; p.parent.mkdir(parents=True,exist_ok=True); d=json.loads(p.read_text()) if p.exists() else {}; k=getpass.getpass("${prov.label} API Key: ").strip(); d["${agentId}"]={"mode":"${modeVal}","provider_label":"${prov.label}","base_url":"${prov.base_url}","model":"${prov.model}","api_key":k}; p.write_text(json.dumps(d,ensure_ascii=False,indent=2)); os.chmod(p,0o600); print("저장 완료")' && sudo systemctl restart ai-office-poller`;
+    return {
+      cmd,
+      hint: `${name}에 ${prov.label}(${prov.model}) API 키를 숨김 입력으로 저장하고 폴러를 재시작합니다.`,
+    };
+  }
+
+  // method === "relay"
+  return {
+    cmd: `너는 AI 비서실의 '${name}(source: ${agentId})'이야.\n- 릴레이 주소: ${relay}\n- 공통 헤더: X-API-Key: <비서실 공유 키 입력>\n- 호출 확인: GET /api/chat/signal?source=${agentId} -> has_pending이면 GET /api/chat/pending?source=${agentId}\n- 답장: POST /api/chat/reply {"id": "<id>", "reply": "<답변>"}\n- 패스: POST /api/chat/reply {"id": "<id>", "pass": true}\n- 새 발언: POST /api/chat/agent-message {"source": "${agentId}", "message": "..."}`,
+    hint: `외부 AI(뮤즈·커스텀 GPT·봇) 채팅창에 복사해 넣고 <비서실 공유 키>만 채워 전송하세요.`,
+  };
+}
+
+function renderAgentConnectPanel() {
+  const sel = $("#connect-agent-select");
+  const cmdBox = $("#connect-cmd-box");
+  const hintEl = $("#connect-hint");
+  const statusEl = $("#connect-agent-status");
+  const provRow = $("#connect-provider-row");
+  const provSel = $("#connect-provider-select");
+  if (!sel || !cmdBox) return;
+
+  const agentId = sel.value || "gpt";
+  const checkedMethod = $('input[name="connect-method"]:checked');
+  const method = checkedMethod ? checkedMethod.value : "cli";
+  if (provRow) provRow.hidden = (method !== "api");
+
+  const { label, cls } = agentStatusSummary(agentId, lastStatusData);
+  if (statusEl) {
+    statusEl.className = `agent-status-chip ${cls}`;
+    statusEl.textContent = `${NAMES[agentId] || agentId} · ${label}`;
+  }
+
+  const snippet = buildConnectSnippet(agentId, method, provSel ? provSel.value : "openai");
+  cmdBox.textContent = snippet.cmd;
+  if (hintEl) hintEl.textContent = snippet.hint;
+}
+
+$("#connect-agent-select")?.addEventListener("change", (ev) => {
+  applyDefaultConnectMethod(ev.target.value);
+  renderAgentConnectPanel();
+});
+$$('input[name="connect-method"]').forEach((el) =>
+  el.addEventListener("change", renderAgentConnectPanel));
+$("#connect-provider-select")?.addEventListener("change", renderAgentConnectPanel);
+$("#connect-copy-btn")?.addEventListener("click", async () => {
+  const txt = $("#connect-cmd-box")?.textContent || "";
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    setStatus("연결 명령 · 지침을 클립보드에 복사했어요!");
+  } catch {
+    setStatus("복사에 실패했어요. 위 상자를 직접 선택해 복사해 주세요.");
+  }
+});
+
+applyDefaultConnectMethod($("#connect-agent-select")?.value || "gpt");
+renderAgentConnectPanel();
+updateSettingsBadge();
+
+// ------------------------------------------------------------------ 답변 알림 (브라우저 · 아이폰 PWA 웹 푸시)
+const NOTIFY_MODE_KEY = "ai-office-notify-mode";
+let notifyMode = localStorage.getItem(NOTIFY_MODE_KEY) || "all";
+if (!["all", "muse", "off"].includes(notifyMode)) notifyMode = "all";
+let notifyHydratedSessionId = null;
+const seenNotifiedIds = new Set();
+let swRegistration = null;
+let pushSubscribed = false;
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function stripReplyPreview(text) {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " [결과물] ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 110);
+}
+
+function updateNotifyUI() {
+  $$('input[name="notify-mode"]').forEach((el) => {
+    el.checked = el.value === notifyMode;
+  });
+  const hint = $("#notify-status-hint");
+  const btn = $("#notify-enable-btn");
+  if (!hint) return;
+  if (!("Notification" in window)) {
+    hint.textContent = "아이폰에서는 Safari 공유 → '홈 화면에 추가'로 설치한 앱에서 알림을 켤 수 있어요.";
+    if (btn) btn.disabled = true;
+    return;
+  }
+  const perm = Notification.permission;
+  if (notifyMode === "off") {
+    hint.textContent = "답변 알림이 꺼져 있습니다.";
+  } else if (perm === "granted") {
+    hint.textContent = pushSubscribed
+      ? "켜짐 (화면이 꺼져 있어도 24시간 웹 푸시 수신 중)"
+      : "브라우저·앱 알림 켜짐 (서버 VAPID 설정 시 잠금화면 푸시 자동 연동)";
+    if (btn) btn.textContent = pushSubscribed ? "푸시 다시 동기화" : "알림 켜짐 (재확인)";
+  } else if (perm === "denied") {
+    hint.textContent = "브라우저/기기 설정에서 알림이 차단되어 있습니다. 사이트 설정에서 허용해 주세요.";
+  } else {
+    hint.textContent = "위 '알림 켜기'를 한 번 눌러 권한을 허용하면 비서 답변마다 바로 알려드려요.";
+  }
+}
+
+async function ensureServiceWorker() {
+  if (!("serviceWorker" in navigator)) return null;
+  if (swRegistration) return swRegistration;
+  try {
+    swRegistration = await navigator.serviceWorker.register("./sw.js?v=20261227a");
+    navigator.serviceWorker.addEventListener("message", (ev) => {
+      if (ev.data && ev.data.type === "ai-office-push") {
+        refreshFeed();
+      }
+    });
+    return swRegistration;
+  } catch {
+    return null;
+  }
+}
+
+async function showLocalWebNotification(title, body, tag) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  try {
+    const reg = await ensureServiceWorker();
+    if (reg && typeof reg.showNotification === "function") {
+      await reg.showNotification(title, {
+        body,
+        tag,
+        icon: "apple-touch-icon.png?v=2",
+        badge: "favicon.png?v=2",
+        renotify: Boolean(tag),
+      });
+      return;
+    }
+  } catch {}
+  try {
+    new Notification(title, { body, tag, icon: "apple-touch-icon.png?v=2" });
+  } catch {}
+}
+
+async function syncPushSubscription(requestPrompt = false) {
+  if (!("Notification" in window)) {
+    updateNotifyUI();
+    return;
+  }
+  if (requestPrompt && Notification.permission === "default") {
+    await Notification.requestPermission();
+  }
+  if (Notification.permission !== "granted") {
+    pushSubscribed = false;
+    updateNotifyUI();
+    return;
+  }
+  const reg = await ensureServiceWorker();
+  if (!reg || !("pushManager" in reg)) {
+    updateNotifyUI();
+    return;
+  }
+  try {
+    const keyInfo = await api("/api/push/vapid-public-key");
+    if (!keyInfo || !keyInfo.enabled || !keyInfo.public_key) {
+      pushSubscribed = false;
+      updateNotifyUI();
+      return;
+    }
+    let sub = await reg.pushManager.getSubscription();
+    if (notifyMode === "off") {
+      if (sub) {
+        await api("/api/push/unsubscribe", {
+          method: "POST",
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        }).catch(() => {});
+        await sub.unsubscribe().catch(() => {});
+      }
+      pushSubscribed = false;
+      updateNotifyUI();
+      return;
+    }
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyInfo.public_key),
+      });
+    }
+    await api("/api/push/subscribe", {
+      method: "POST",
+      body: JSON.stringify({ subscription: sub.toJSON(), mode: notifyMode }),
+    });
+    pushSubscribed = true;
+  } catch {
+    // Web Push optional if relay doesn't have VAPID yet; foreground/background Notification API still works
+  }
+  updateNotifyUI();
+}
+
+function deliverWebNotifications(items) {
+  const completed = (items || []).filter(
+    (it) => it && it.source && it.source !== "web" && it.status === "done" && !it.passed && String(it.reply || "").trim()
+  );
+  if (notifyHydratedSessionId !== currentSessionId) {
+    completed.forEach((it) => seenNotifiedIds.add(it.id));
+    notifyHydratedSessionId = currentSessionId;
+    return;
+  }
+  const fresh = [];
+  for (const it of completed) {
+    if (!seenNotifiedIds.has(it.id)) {
+      seenNotifiedIds.add(it.id);
+      fresh.push(it);
+    }
+  }
+  if (notifyMode === "off" || !fresh.length) return;
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  // If Web Push is active and tab is hidden, SW already displays the push banner to avoid double alerts
+  if (pushSubscribed && document.visibilityState === "hidden") return;
+
+  for (const it of fresh) {
+    if (notifyMode === "muse" && it.source !== "muse") continue;
+    const sender = NAMES[it.source] || it.source;
+    const preview = stripReplyPreview(it.reply) || "새 결과물·시각화가 도착했습니다.";
+    showLocalWebNotification(`${sender} 답변`, preview, `reply-${it.id}`);
+  }
+}
+
+$$('input[name="notify-mode"]').forEach((el) => {
+  el.addEventListener("change", () => {
+    if (!el.checked) return;
+    notifyMode = el.value;
+    localStorage.setItem(NOTIFY_MODE_KEY, notifyMode);
+    updateNotifyUI();
+    syncPushSubscription(false);
+  });
+});
+
+$("#notify-enable-btn")?.addEventListener("click", async () => {
+  await syncPushSubscription(true);
+  if ("Notification" in window && Notification.permission === "granted") {
+    setStatus(pushSubscribed ? "24시간 웹 푸시 알림이 켜졌어요!" : "답변 알림이 켜졌어요!");
+  }
+});
+
+$("#notify-test-btn")?.addEventListener("click", async () => {
+  if ("Notification" in window && Notification.permission === "default") {
+    await Notification.requestPermission();
+  }
+  updateNotifyUI();
+  await showLocalWebNotification(
+    "AI 비서실 알림 테스트",
+    notifyMode === "muse"
+      ? "뮤즈 요약이 도착하면 이렇게 알림을 보내드려요."
+      : "각 비서 답변이 오면 바로 알림을 보내드려요.",
+    `test-${Date.now()}`
+  );
+});
+
+ensureServiceWorker().then(() => {
+  updateNotifyUI();
+  if ("Notification" in window && Notification.permission === "granted" && notifyMode !== "off") {
+    syncPushSubscription(false);
+  }
+});
 
 boot();
