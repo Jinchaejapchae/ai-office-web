@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261226g">
+<link rel="stylesheet" href="style.css?v=20261227a">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -383,6 +383,60 @@
       </div>
     </section>
 
+    <section class="setting-group" id="notify-settings" aria-labelledby="lbl-notify">
+      <h2 class="setting-label" id="lbl-notify">답변 알림 (폰 · 브라우저)</h2>
+      <div class="checklist checklist-3col">
+        <label class="check-item"><input type="radio" name="notify-mode" value="all" checked><span>개별 알림</span></label>
+        <label class="check-item"><input type="radio" name="notify-mode" value="muse"><span>뮤즈만</span></label>
+        <label class="check-item"><input type="radio" name="notify-mode" value="off"><span>끄기</span></label>
+      </div>
+      <div class="setting-actions" style="margin-top:8px">
+        <button type="button" id="notify-enable-btn" class="cb-insert-btn">알림 켜기</button>
+        <button type="button" id="notify-test-btn" class="tool">테스트 알림</button>
+      </div>
+      <p id="notify-status-hint" class="cb-settings-hint"></p>
+    </section>
+
+    <section class="setting-group" id="agent-connect-section" aria-labelledby="lbl-agent-connect">
+      <div class="connect-head">
+        <h2 class="setting-label" id="lbl-agent-connect">비서 로그인 · 연결 설정</h2>
+        <span id="connect-agent-status" class="agent-status-chip is-off">미연결</span>
+      </div>
+      <div class="connect-row">
+        <select id="connect-agent-select" class="cb-select" aria-label="연결할 비서 선택">
+          <option value="gpt">챗지피티 (ChatGPT / OpenAI)</option>
+          <option value="claude">Claude</option>
+          <option value="antigravity">Antigravity</option>
+          <option value="gemini">Gemini</option>
+          <option value="muse">뮤즈 (Muse)</option>
+          <option value="pickle">피클 (추가 비서)</option>
+          <option value="rok">록비서 (추가 비서)</option>
+          <option value="click">클릭 (추가 비서)</option>
+          <option value="butjjang">붓짱 (추가 비서)</option>
+          <option value="bird">버드 (추가 비서)</option>
+        </select>
+      </div>
+      <div class="checklist checklist-3col" id="connect-method-row">
+        <label class="check-item"><input type="radio" name="connect-method" value="cli" checked><span>계정 로그인</span></label>
+        <label class="check-item"><input type="radio" name="connect-method" value="api"><span>API 키 연결</span></label>
+        <label class="check-item"><input type="radio" name="connect-method" value="relay"><span>릴레이 봇</span></label>
+      </div>
+      <div class="connect-row" id="connect-provider-row" hidden>
+        <select id="connect-provider-select" class="cb-select" aria-label="API 제공자 프리셋">
+          <option value="openai">OpenAI (gpt-5.4-mini)</option>
+          <option value="gemini">Google Gemini API (gemini-3.5-flash-lite)</option>
+          <option value="xai">xAI Grok (grok-4-fast)</option>
+          <option value="perplexity">Perplexity (sonar-pro)</option>
+          <option value="openrouter">OpenRouter (openrouter/auto)</option>
+        </select>
+      </div>
+      <pre id="connect-cmd-box" class="connect-cmd-pre"></pre>
+      <div class="connect-actions">
+        <button type="button" id="connect-copy-btn" class="cb-insert-btn">명령 · 지침 복사</button>
+        <span id="connect-hint" class="cb-settings-hint"></span>
+      </div>
+    </section>
+
     <section class="setting-group" id="code-bridge-settings" aria-labelledby="lbl-code-bridge">
       <h2 class="setting-label" id="lbl-code-bridge">로컬 코드 연동</h2>
       <div class="checklist checklist-2col">
@@ -424,6 +478,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261226g"></script>
+<script src="app.js?v=20261227a"></script>
 </body>
 </html>
