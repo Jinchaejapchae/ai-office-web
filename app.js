@@ -90,6 +90,7 @@ function logout() {
   $("#feed").classList.remove("is-empty");
   if ($("#settings-dialog")?.open) $("#settings-dialog").close();
   if ($("#family-invite-section")) $("#family-invite-section").hidden = true;
+  if ($("#mac-release-section")) $("#mac-release-section").hidden = true;
   if ($("#info-dialog")?.open) $("#info-dialog").close();
   feedNodes.clear();
   ackSent.clear();
@@ -165,6 +166,7 @@ const settingsDialog = $("#settings-dialog");
 $("#settings-btn").addEventListener("click", () => {
   settingsDialog.showModal();
   loadFamilyInviteSection();
+  loadMacReleaseSection();
 });
 
 // Fallback for browsers without <dialog closedby="any"> support (e.g. Safari)
@@ -3366,6 +3368,64 @@ $("#invite-copy-btn")?.addEventListener("click", async () => {
     setStatus("초대 안내와 링크를 복사했어요! 카톡/문자로 바로 보내세요.");
   } catch {
     setStatus("복사에 실패했어요. 링크: " + location.origin + location.pathname, true);
+  }
+});
+
+// ------------------------------------------------------------------ 맥 네이티브 앱 최신판 다운로드 (Oracle 호스팅)
+let latestMacRelease = null;
+
+async function loadMacReleaseSection() {
+  const sec = $("#mac-release-section");
+  if (!sec || !sessionToken) {
+    if (sec) sec.hidden = true;
+    return;
+  }
+  try {
+    const resp = await fetch(CONFIG.RELAY_URL + "/api/app/mac/latest", {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    if (!resp.ok) { sec.hidden = true; return; }
+    const data = await resp.json();
+    if (!data || !data.available || !data.version) {
+      sec.hidden = true;
+      latestMacRelease = null;
+      return;
+    }
+    latestMacRelease = data;
+    const verEl = $("#mac-release-ver");
+    const notesEl = $("#mac-release-notes");
+    if (verEl) verEl.textContent = `v${data.version}`;
+    if (notesEl) notesEl.textContent = data.notes || "압축을 풀고 응용 프로그램 폴더에 넣으면 다음부터는 앱 안에서 원버튼 자동 업데이트됩니다.";
+    sec.hidden = false;
+  } catch {
+    sec.hidden = true;
+  }
+}
+
+$("#mac-release-dl-btn")?.addEventListener("click", async () => {
+  if (!sessionToken) return;
+  const btn = $("#mac-release-dl-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "다운로드 중..."; }
+  try {
+    const path = (latestMacRelease && latestMacRelease.download_path) || "/api/app/mac/download";
+    const resp = await fetch(CONFIG.RELAY_URL + path, {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = (latestMacRelease && latestMacRelease.filename) || "AI-Office-Mac.zip";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setStatus("맥 앱 최신판(.zip)을 받았어요! 압축 풀고 실행하면 다음부턴 앱 안에서 원버튼 업데이트됩니다.");
+  } catch (e) {
+    setStatus(`맥 앱 다운로드 실패: ${e.message || e}`, true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "맥 앱 최신판 받기 (.zip)"; }
   }
 });
 
