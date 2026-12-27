@@ -2352,3 +2352,27 @@ button.tool:active,
   margin: 0; padding-left: 18px; font-size: 13px;
   color: var(--text-secondary); line-height: 1.6;
 }
+.invite-row {
+  display: flex; gap: 6px; align-items: center; margin-top: 6px;
+}
+.invite-input {
+  flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--bg-subtle);
+  color: var(--text-primary); font-size: 13px;
+}
+.invite-copy-box {
+  margin-top: 8px; padding: 8px 10px; border-radius: 10px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+}
+.invite-list {
+  display: flex; flex-direction: column; gap: 5px; margin-top: 8px;
+}
+.invite-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 9px; border-radius: 9px; background: var(--bg-subtle);
+  border: 1px solid var(--border); font-size: 12px; color: var(--text-secondary);
+}
+.invite-item-main {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
