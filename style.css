@@ -463,8 +463,9 @@ button, input, textarea {
   gap: 10px;
   padding: 0 14px;
   background: var(--bg-glass);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  contain: layout style;
   border-bottom: 1px solid var(--border);
   z-index: 20;
 }
@@ -766,12 +767,36 @@ button, input, textarea {
 
 /* ------------------------------------------------------------------ 가운데 채팅 컬럼 */
 #chat-column {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-canvas);
+}
+
+.scroll-bottom-btn {
+  position: absolute;
+  right: 20px;
+  bottom: 122px;
+  z-index: 15;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.scroll-bottom-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.scroll-bottom-btn[hidden] {
+  display: none;
 }
 
 .agenda-selected-banner {
@@ -802,6 +827,8 @@ button, input, textarea {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: auto;
+  contain: layout style;
   padding: 20px 20px 12px;
   -webkit-overflow-scrolling: touch;
   display: flex;
@@ -852,7 +879,15 @@ button, input, textarea {
   max-width: 820px;
   margin: 0 auto;
   content-visibility: auto;
-  contain-intrinsic-size: 0 96px;
+  contain-intrinsic-size: auto none auto 96px;
+}
+.msg:nth-last-child(-n+8) {
+  content-visibility: visible;
+}
+@supports not (content-visibility: auto) {
+  .msg {
+    contain: layout style paint;
+  }
 }
 .msg > div {
   display: flex;
