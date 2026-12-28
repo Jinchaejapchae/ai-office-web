@@ -164,9 +164,13 @@ $("#logout").addEventListener("click", logout);
 const settingsDialog = $("#settings-dialog");
 
 $("#settings-btn").addEventListener("click", () => {
+  if (settingsDialog) settingsDialog.removeAttribute("data-drill");
+  syncSettingsHeader();
+  updateSettingsNavSummaries();
   settingsDialog.showModal();
   loadFamilyInviteSection();
   loadMacReleaseSection();
+  loadRoomSkills();
 });
 
 // Fallback for browsers without <dialog closedby="any"> support (e.g. Safari)
@@ -437,6 +441,7 @@ function openAgentConnect(agentId) {
     applyDefaultConnectMethod(agentId);
   }
   renderAgentConnectPanel();
+  selectSettingsPane("connect", { drill: isMobileSettingsWidth() });
   if (settingsDialog && !settingsDialog.open) settingsDialog.showModal();
   const sec = $("#agent-connect-section");
   if (sec) sec.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -3361,11 +3366,13 @@ async function loadFamilyInviteSection() {
     });
     if (!resp.ok) {
       sec.hidden = true;
+      syncInviteNavVisibility();
       return;
     }
     const data = await resp.json();
     sec.hidden = false;
     renderInvitedRooms(data.rooms);
+    syncInviteNavVisibility();
   } catch {
     sec.hidden = true;
   }
@@ -3451,8 +3458,10 @@ async function loadMacReleaseSection() {
     if (verEl) verEl.textContent = `v${data.version}`;
     if (notesEl) notesEl.textContent = data.notes || "압축을 풀고 응용 프로그램 폴더에 넣으면 다음부터는 앱 안에서 원버튼 자동 업데이트됩니다.";
     sec.hidden = false;
+    syncInviteNavVisibility();
   } catch {
     sec.hidden = true;
+    syncInviteNavVisibility();
   }
 }
 
@@ -3516,6 +3525,330 @@ document.addEventListener("click", async (ev) => {
   } catch {
     setStatus("클립보드 복사에 실패했어요.", true);
   }
+});
+
+// ------------------------------------------------------------------ 설정창 데스크톱 호버·클릭 + 아이폰 자동 드릴다운
+const SETTINGS_TITLES = {
+  chat: "대화 · 참가 비서",
+  skills: "스킬 · MCP",
+  exec: "실행 권한 · 코드 연동",
+  notify: "답변 알림",
+  theme: "화면 테마",
+  invite: "가족 초대 · 맥 앱",
+  connect: "비서 연결 · 방 키",
+  record: "대화 기록",
+};
+let activeSettingsPane = "chat";
+let settingsHoverTimer = null;
+
+function isMobileSettingsWidth() {
+  return window.matchMedia("(max-width: 599px)").matches;
+}
+
+function syncSettingsHeader() {
+  const backBtn = $("#settings-back-btn");
+  const titleEl = $("#settings-title");
+  const drilled = settingsDialog && settingsDialog.getAttribute("data-drill") === "1" && isMobileSettingsWidth();
+  if (backBtn) backBtn.hidden = !drilled;
+  if (titleEl) titleEl.textContent = drilled ? (SETTINGS_TITLES[activeSettingsPane] || "설정") : "설정";
+}
+
+function selectSettingsPane(id, opts = {}) {
+  if (!id) return;
+  activeSettingsPane = id;
+  $$(".snav-item").forEach((b) => b.classList.toggle("is-active", b.dataset.snav === id));
+  $$(".settings-pane").forEach((pane) => pane.classList.toggle("is-active", pane.dataset.settingsPane === id));
+  if (opts.drill && isMobileSettingsWidth() && settingsDialog) {
+    settingsDialog.setAttribute("data-drill", "1");
+  }
+  syncSettingsHeader();
+}
+
+function syncInviteNavVisibility() {
+  const navBtn = document.querySelector('.snav-item[data-snav="invite"]');
+  if (!navBtn) return;
+  const invSec = $("#family-invite-section");
+  const macSec = $("#mac-release-section");
+  const visible = Boolean((invSec && !invSec.hidden) || (macSec && !macSec.hidden));
+  navBtn.hidden = !visible;
+  if (!visible && activeSettingsPane === "invite") {
+    selectSettingsPane("chat");
+  }
+  const sub = document.querySelector('[data-snav-sub="invite"]');
+  if (sub) {
+    const hasInv = invSec && !invSec.hidden;
+    const hasMac = macSec && !macSec.hidden;
+    sub.textContent = hasInv && hasMac ? "초대 · 맥 앱 최신판" : (hasInv ? "원클릭 초대" : "맥 앱 최신판");
+  }
+}
+
+function updateSettingsNavSummaries() {
+  const setSub = (k, txt) => {
+    const el = document.querySelector(`[data-snav-sub="${k}"]`);
+    if (el) el.textContent = txt;
+  };
+  const modeVal = document.querySelector('input[name="chat-mode"]:checked')?.value || "meeting";
+  const checkedAgents = $$(".participant-check:checked").length;
+  const discussVal = document.querySelector('input[name="discuss-mode"]:checked')?.value || "free";
+  setSub("chat", modeVal === "one-on-one" ? "1:1 대화" : `회의 · ${checkedAgents}명 · ${discussVal === "round" ? "순서" : "자유"}`);
+
+  const execVal = document.querySelector('input[name="local-exec-mode"]:checked')?.value || "approve";
+  const execLbl = execVal === "allow" ? "바로 허용" : (execVal === "off" ? "대화 전용" : "승인 후");
+  const bridgeLbl = bridgeWorkMode ? "즉시" : "승인";
+  setSub("exec", `${execLbl} · 코드 ${bridgeLbl}`);
+
+  const notVal = document.querySelector('input[name="notify-mode"]:checked')?.value || "all";
+  setSub("notify", notVal === "muse" ? "뮤즈만" : (notVal === "off" ? "끄기" : "개별 알림"));
+
+  const thVal = document.querySelector('input[name="style-preset"]:checked')?.value || "apple";
+  setSub("theme", thVal === "warm" ? "Claude 웜" : (thVal === "linear" ? "Linear 정밀" : "Apple 기본"));
+}
+
+$$(".snav-item").forEach((btn) => {
+  const id = btn.dataset.snav;
+  btn.addEventListener("pointerenter", (ev) => {
+    if (ev.pointerType && ev.pointerType !== "mouse") return;
+    if (isMobileSettingsWidth()) return;
+    clearTimeout(settingsHoverTimer);
+    settingsHoverTimer = setTimeout(() => selectSettingsPane(id), 80);
+  });
+  btn.addEventListener("click", () => {
+    clearTimeout(settingsHoverTimer);
+    selectSettingsPane(id, { drill: isMobileSettingsWidth() });
+  });
+});
+
+$("#settings-back-btn")?.addEventListener("click", () => {
+  if (settingsDialog) settingsDialog.removeAttribute("data-drill");
+  syncSettingsHeader();
+});
+
+settingsDialog?.addEventListener("change", () => {
+  updateSettingsNavSummaries();
+});
+
+window.addEventListener("resize", syncSettingsHeader, { passive: true });
+
+// ------------------------------------------------------------------ GitHub 스킬 · MCP 스토어
+let skillsCatalogData = [];
+let skillsInstalledData = [];
+let skillsFilterKind = "all";
+
+function updateSkillsNavBadge() {
+  const activeCount = skillsInstalledData.filter((x) => x && x.enabled !== false).length;
+  const sub = document.querySelector('[data-snav-sub="skills"]');
+  if (sub) sub.textContent = skillsInstalledData.length ? `${activeCount}개 활성` : "GitHub 스킬 설치";
+  const chip = $("#skills-active-chip");
+  if (chip) {
+    chip.hidden = !skillsInstalledData.length;
+    chip.textContent = `${activeCount}/${skillsInstalledData.length} 활성`;
+  }
+}
+
+function renderSkillsStore() {
+  updateSkillsNavBadge();
+  const instWrap = $("#skills-installed-wrap");
+  const instList = $("#skills-installed-list");
+  const catList = $("#skills-catalog-list");
+  if (!instList || !catList) return;
+
+  instList.textContent = "";
+  if (instWrap) instWrap.hidden = !skillsInstalledData.length;
+  const installedIds = new Set(skillsInstalledData.map((x) => x.id));
+
+  for (const sk of skillsInstalledData) {
+    const row = document.createElement("div");
+    row.className = "skill-card-row";
+
+    const left = document.createElement("div");
+    left.className = "skill-card-main";
+    const head = document.createElement("div");
+    head.className = "skill-card-head";
+    const nameEl = document.createElement("strong");
+    nameEl.textContent = sk.name || sk.id;
+    const tag = document.createElement("span");
+    tag.className = `skill-kind-tag ${sk.kind === "mcp" ? "is-mcp" : ""}`;
+    tag.textContent = sk.kind === "mcp" ? "MCP" : "스킬";
+    head.append(nameEl, tag);
+    const desc = document.createElement("small");
+    desc.textContent = sk.description || "";
+    left.append(head, desc);
+
+    const acts = document.createElement("div");
+    acts.className = "skill-card-acts";
+
+    const tog = document.createElement("button");
+    tog.type = "button";
+    const enabled = sk.enabled !== false;
+    tog.className = `tool skill-toggle-btn ${enabled ? "is-on" : ""}`;
+    tog.textContent = enabled ? "켜짐" : "꺼짐";
+    tog.addEventListener("click", () => toggleRoomSkill(sk.id, !enabled));
+    acts.appendChild(tog);
+
+    if (sk.mcp_command) {
+      const cp = document.createElement("button");
+      cp.type = "button";
+      cp.className = "tool";
+      cp.textContent = "명령 복사";
+      cp.title = sk.mcp_command;
+      cp.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(sk.mcp_command);
+          setStatus(`MCP 설치 명령 복사 완료: ${sk.name}`);
+        } catch {}
+      });
+      acts.appendChild(cp);
+    }
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "tool danger";
+    del.textContent = "삭제";
+    del.addEventListener("click", () => deleteRoomSkill(sk.id));
+    acts.appendChild(del);
+
+    row.append(left, acts);
+    instList.appendChild(row);
+  }
+
+  catList.textContent = "";
+  const filtered = skillsCatalogData.filter((item) => {
+    if (skillsFilterKind === "skill") return item.kind !== "mcp";
+    if (skillsFilterKind === "mcp") return item.kind === "mcp";
+    return true;
+  });
+  for (const item of filtered) {
+    const row = document.createElement("div");
+    row.className = "skill-card-row";
+
+    const left = document.createElement("div");
+    left.className = "skill-card-main";
+    const head = document.createElement("div");
+    head.className = "skill-card-head";
+    const nameEl = document.createElement("strong");
+    nameEl.textContent = item.name;
+    const tag = document.createElement("span");
+    tag.className = `skill-kind-tag ${item.kind === "mcp" ? "is-mcp" : ""}`;
+    tag.textContent = item.kind === "mcp" ? "MCP" : (item.category || "스킬");
+    head.append(nameEl, tag);
+    const desc = document.createElement("small");
+    desc.textContent = item.description || "";
+    left.append(head, desc);
+
+    const acts = document.createElement("div");
+    acts.className = "skill-card-acts";
+    if (installedIds.has(item.id)) {
+      const done = document.createElement("span");
+      done.className = "agent-status-chip is-ok";
+      done.textContent = "설치됨";
+      acts.appendChild(done);
+    } else {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cb-insert-btn";
+      btn.textContent = "설치";
+      btn.addEventListener("click", () => installRoomSkill({ catalog_id: item.id }, item.name));
+      acts.appendChild(btn);
+    }
+
+    row.append(left, acts);
+    catList.appendChild(row);
+  }
+}
+
+async function loadRoomSkills() {
+  if (!sessionToken) return;
+  try {
+    const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/skills", {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    skillsCatalogData = Array.isArray(data.catalog) ? data.catalog : [];
+    skillsInstalledData = Array.isArray(data.installed) ? data.installed : [];
+    renderSkillsStore();
+  } catch {}
+}
+
+async function installRoomSkill(payload, label) {
+  if (!sessionToken) return;
+  const hint = $("#skills-hint");
+  if (hint) hint.textContent = `'${label || "GitHub 스킬"}' 설치 중...`;
+  try {
+    const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/skills/install", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+    if (Array.isArray(data.installed)) skillsInstalledData = data.installed;
+    renderSkillsStore();
+    if (hint) hint.textContent = `✓ '${(data.skill && data.skill.name) || label}' 설치 완료! 이제 방의 모든 비서가 바로 사용합니다.`;
+  } catch (e) {
+    if (hint) hint.textContent = `설치 실패: ${e.message || e}`;
+  }
+}
+
+async function toggleRoomSkill(id, enabled) {
+  if (!sessionToken) return;
+  try {
+    const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/skills/toggle", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ id, enabled }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && Array.isArray(data.installed)) {
+      skillsInstalledData = data.installed;
+      renderSkillsStore();
+    }
+  } catch {}
+}
+
+async function deleteRoomSkill(id) {
+  if (!sessionToken) return;
+  try {
+    const resp = await fetch(CONFIG.RELAY_URL + `/api/chat/skills/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && Array.isArray(data.installed)) {
+      skillsInstalledData = data.installed;
+      renderSkillsStore();
+      const hint = $("#skills-hint");
+      if (hint) hint.textContent = "스킬을 제거했습니다.";
+    }
+  } catch {}
+}
+
+$("#skill-gh-install-btn")?.addEventListener("click", () => {
+  const inp = $("#skill-gh-input");
+  const url = inp ? inp.value.trim() : "";
+  if (!url) return;
+  installRoomSkill({ github_url: url }, url).then(() => {
+    if (inp) inp.value = "";
+  });
+});
+$("#skill-gh-input")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    $("#skill-gh-install-btn")?.click();
+  }
+});
+$$(".skills-filter-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    skillsFilterKind = btn.dataset.skillFilter || "all";
+    $$(".skills-filter-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+    renderSkillsStore();
+  });
 });
 
 boot();

@@ -2816,3 +2816,252 @@ button.tool:active,
 :root[data-theme="dark"] .code-card .tok-op { color: #79C0FF; }
 :root[data-theme="dark"] .code-card .tok-kw { color: #D2A8FF; }
 
+/* ------------------------------------------------------------------ 설정창 2열 호버·클릭 + 모바일 자동 드릴다운 */
+#settings-dialog.settings-split-dialog {
+  width: min(670px, calc(100dvw - 24px));
+  max-height: min(560px, calc(var(--app-vh, 100dvh) - 28px));
+}
+.settings-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.settings-back-btn {
+  border: 1px solid var(--border);
+  background: var(--btn-surface-bg);
+  box-shadow: var(--btn-surface-shadow);
+  color: var(--accent);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.settings-split-body {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  padding: 0 !important;
+  overflow: hidden !important;
+  min-height: 360px;
+}
+.settings-nav {
+  border-right: 1px solid var(--border);
+  background: var(--bg-subtle);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.snav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform var(--dur-spring) var(--ease-spring), box-shadow 140ms ease;
+}
+.snav-item:hover {
+  background: var(--bg-surface);
+  border-color: var(--border);
+}
+.snav-item.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-xs);
+}
+.snav-ico {
+  font-size: 14px;
+  flex: none;
+}
+.snav-txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+.snav-txt strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.snav-txt small {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+.snav-chev {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  flex: none;
+  transition: transform 180ms var(--ease-snappy), color 140ms ease;
+}
+.snav-item.is-active .snav-chev {
+  color: var(--accent);
+  transform: translateX(2px);
+}
+.settings-panes {
+  padding: 14px 16px;
+  overflow-y: auto;
+  min-width: 0;
+}
+.settings-pane {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+}
+.settings-pane.is-active {
+  display: flex;
+  animation: settingsPaneIn 220ms var(--ease-snappy);
+}
+@keyframes settingsPaneIn {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (max-width: 599px) {
+  #settings-dialog.settings-split-dialog {
+    width: min(440px, calc(100dvw - 20px));
+    max-height: calc(var(--app-vh, 100dvh) - 24px - env(safe-area-inset-top));
+  }
+  .settings-split-body {
+    grid-template-columns: 1fr;
+    min-height: 320px;
+  }
+  .settings-nav {
+    border-right: none;
+    background: transparent;
+    padding: 10px;
+    gap: 6px;
+  }
+  .snav-item {
+    background: var(--btn-surface-bg);
+    border-color: var(--border);
+    box-shadow: var(--btn-surface-shadow);
+    padding: 10px 12px;
+  }
+  #settings-dialog:not([data-drill="1"]) .settings-panes {
+    display: none;
+  }
+  #settings-dialog[data-drill="1"] .settings-nav {
+    display: none;
+  }
+  #settings-dialog[data-drill="1"] .settings-pane.is-active {
+    animation: settingsDrillIn 220ms var(--ease-snappy);
+  }
+}
+@keyframes settingsDrillIn {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* ------------------------------------------------------------------ GitHub 스킬 · MCP 스토어 카드 */
+.skills-cat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  margin-bottom: 6px;
+}
+.skills-filter-group {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.skills-filter-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.skills-filter-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
+}
+.skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.skill-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.skill-card-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.skill-card-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.skill-card-head strong {
+  font-size: 12.5px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.skill-card-main small {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+.skill-kind-tag {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.skill-kind-tag.is-mcp {
+  background: rgba(139, 92, 246, 0.14);
+  color: #8b5cf6;
+}
+.skill-card-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.skill-toggle-btn.is-on {
+  color: var(--success);
+  border-color: rgba(48, 209, 88, 0.42);
+}
+
