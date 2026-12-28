@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261227b">
+<link rel="stylesheet" href="style.css?v=20261227c">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -121,7 +121,6 @@
 
     <!-- 가운데 채팅 컬럼 (100% 대화 공간 확보) -->
     <div id="chat-column">
-      <div id="agent-status-bar" aria-label="비서 상태" hidden></div>
       <p id="operator-notice" hidden></p>
       <div id="agenda-selected-banner" class="agenda-selected-banner" hidden>
         <span id="agenda-selected"></span>
@@ -152,6 +151,8 @@
           <svg class="toast-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.61-4.8 5.4a1 1 0 0 1-1.46.04l-2.3-2.2a1 1 0 1 1 1.38-1.44l1.56 1.49 4.13-4.64a1 1 0 1 1 1.49 1.35Z"/></svg>
           <span id="toast-text"></span>
         </div>
+
+        <div id="agent-status-bar" aria-label="비서 연결 상태 및 빠른 호출" hidden></div>
 
         <form id="composer">
           <button type="button" id="attach-btn" aria-label="파일·사진·영상 첨부" title="파일·사진·영상 첨부 (사진 10MB · 영상 50MB · 파일 20MB)">
@@ -514,6 +515,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261227f"></script>
+<script src="app.js?v=20261227g"></script>
 </body>
 </html>

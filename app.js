@@ -467,8 +467,13 @@ function renderAgentStatus(data) {
     chip.type = "button";
     chip.className = `agent-status-chip ${cls}`;
     chip.title = `${NAMES[name] || name} 호출하기 (@멘션 입력)`;
+    const dot = document.createElement("span");
+    dot.className = "agent-status-dot";
+    dot.setAttribute("aria-hidden", "true");
+    chip.appendChild(dot);
     const mainTxt = document.createElement("span");
-    mainTxt.textContent = `${NAMES[name] || name} · ${label}`;
+    mainTxt.textContent = cls === "is-ok" ? `${NAMES[name] || name}` : `${NAMES[name] || name} · ${label}`;
+    chip.title = `${NAMES[name] || name} · ${label} (탭해서 @멘션 입력)`;
     chip.appendChild(mainTxt);
     if (cls === "is-off") {
       const loginTag = document.createElement("span");
@@ -3421,5 +3426,20 @@ $("#mac-release-dl-btn")?.addEventListener("click", async () => {
     if (btn) { btn.disabled = false; btn.textContent = "맥 앱 최신판 받기 (.zip)"; }
   }
 });
+
+// ------------------------------------------------------------------ 모바일 화면 자동 맞춤 (iPhone PWA / 키보드 뷰포트 대응)
+function syncMobileViewportHeight() {
+  const vv = window.visualViewport;
+  const h = vv ? Math.round(vv.height) : window.innerHeight;
+  if (h > 200) {
+    document.documentElement.style.setProperty("--app-vh", `${h}px`);
+  }
+}
+syncMobileViewportHeight();
+window.addEventListener("resize", syncMobileViewportHeight, { passive: true });
+window.addEventListener("orientationchange", syncMobileViewportHeight, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncMobileViewportHeight, { passive: true });
+}
 
 boot();
