@@ -371,18 +371,91 @@ function syncFeedNodes(feed, items) {
   while (cur) { const next = cur.nextSibling; cur.remove(); cur = next; }
 }
 
+let lastProgrammaticScrollAt = 0;
+let lastFeedScrollTop = 0;
+let lastFeedClientHeight = 0;
+let lastFeedScrollHeight = 0;
+
 function feedNearBottom(feed = $("#feed")) {
   return feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
 }
 
-function scrollFeedToBottomIfPinned() {
-  if (!feedPinned) return;
-  const feed = $("#feed");
-  feed.scrollTop = feed.scrollHeight;
+function updateScrollBottomBtn(feed = $("#feed")) {
+  const btn = $("#scroll-bottom-btn");
+  if (!btn || !feed) return;
+  const hasOverflow = feed.scrollHeight - feed.clientHeight > 160;
+  btn.hidden = feedPinned || !hasOverflow;
 }
 
-$("#feed").addEventListener("scroll", () => { feedPinned = feedNearBottom(); },
-  { passive: true });
+function scrollFeedToBottomIfPinned(force = false) {
+  if (force) feedPinned = true;
+  if (!feedPinned) {
+    updateScrollBottomBtn();
+    return;
+  }
+  const feed = $("#feed");
+  if (!feed) return;
+  const snap = () => {
+    if (!feedPinned) return;
+    lastProgrammaticScrollAt = performance.now();
+    feed.scrollTop = feed.scrollHeight;
+    lastFeedScrollTop = feed.scrollTop;
+    lastFeedClientHeight = feed.clientHeight;
+    lastFeedScrollHeight = feed.scrollHeight;
+    updateScrollBottomBtn(feed);
+  };
+  snap();
+  requestAnimationFrame(snap);
+}
+
+(() => {
+  const feed = $("#feed");
+  if (!feed) return;
+  feed.addEventListener("scroll", () => {
+    const now = performance.now();
+    const resizedOrGrew = (
+      feed.clientHeight !== lastFeedClientHeight ||
+      feed.scrollHeight !== lastFeedScrollHeight
+    );
+    if (now - lastProgrammaticScrollAt < 240) {
+      lastFeedScrollTop = feed.scrollTop;
+      lastFeedClientHeight = feed.clientHeight;
+      lastFeedScrollHeight = feed.scrollHeight;
+      updateScrollBottomBtn(feed);
+      return;
+    }
+    if (feedPinned && resizedOrGrew && feed.scrollTop >= lastFeedScrollTop - 4) {
+      scrollFeedToBottomIfPinned();
+      return;
+    }
+    if (feedNearBottom(feed)) {
+      feedPinned = true;
+    } else if (feed.scrollTop < lastFeedScrollTop - 6) {
+      feedPinned = false;
+    }
+    lastFeedScrollTop = feed.scrollTop;
+    lastFeedClientHeight = feed.clientHeight;
+    lastFeedScrollHeight = feed.scrollHeight;
+    updateScrollBottomBtn(feed);
+  }, { passive: true });
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => {
+      if (feedPinned) {
+        scrollFeedToBottomIfPinned();
+      } else {
+        updateScrollBottomBtn(feed);
+      }
+    }).observe(feed);
+  }
+
+  const jumpBtn = $("#scroll-bottom-btn");
+  if (jumpBtn) {
+    jumpBtn.addEventListener("click", () => {
+      scrollFeedToBottomIfPinned(true);
+    });
+  }
+})();
 
 // 비서 상태 배지: 설정에서 선택한 기본+추가 비서를 대화창 상단에 실시간 표시
 const CORE_STATUS_AGENTS = ["muse", "gemini", "claude", "antigravity"];
