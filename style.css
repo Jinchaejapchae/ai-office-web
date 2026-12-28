@@ -3065,3 +3065,23 @@ button.tool:active,
   border-color: rgba(48, 209, 88, 0.42);
 }
 
+/* ------------------------------------------------------------------ iOS 카메라·키보드 복귀 시 하단 입력창 고정 */
+html, body {
+  height: 100%;
+  overflow: hidden;
+}
+#login-gate {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+#room {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-vtop, 0px);
+  height: var(--app-vh, 100dvh);
+  max-height: var(--app-vh, 100dvh);
+}
+
