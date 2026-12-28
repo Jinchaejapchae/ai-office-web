@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261227g">
+<link rel="stylesheet" href="style.css?v=20261227h">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -593,6 +593,27 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261227k"></script>
+<dialog id="image-viewer-dialog" class="image-viewer-dialog" closedby="any" aria-label="사진 크게 보기">
+  <div class="iv-shell">
+    <header class="iv-bar">
+      <span id="iv-title" class="iv-title">사진</span>
+      <div class="iv-actions">
+        <button type="button" id="iv-zoom-out" class="iv-btn" aria-label="축소" title="축소 (-)">−</button>
+        <button type="button" id="iv-zoom-reset" class="iv-btn iv-btn-pct" aria-label="화면 맞춤" title="화면 맞춤 (0)">맞춤</button>
+        <button type="button" id="iv-zoom-in" class="iv-btn" aria-label="확대" title="확대 (+)">+</button>
+        <a id="iv-open-orig" class="iv-btn iv-link" href="#" target="_blank" rel="noopener" title="원본 열기">원본</a>
+        <form method="dialog" class="iv-close-form">
+          <button type="submit" class="iv-btn iv-close" aria-label="닫기" title="닫기 (Esc)">✕</button>
+        </form>
+      </div>
+    </header>
+    <div id="iv-stage" class="iv-stage">
+      <img id="iv-img" class="iv-img" alt="">
+    </div>
+    <p class="iv-hint">화면 크기에 맞춰 표시 · 더블탭/핀치/휠로 확대 · 확대 후 드래그 이동</p>
+  </div>
+</dialog>
+
+<script src="app.js?v=20261227l"></script>
 </body>
 </html>
