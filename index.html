@@ -478,12 +478,8 @@
     </section>
 
     <section class="setting-group" id="code-bridge-settings" aria-labelledby="lbl-code-bridge">
-      <h2 class="setting-label" id="lbl-code-bridge">로컬 코드 연동</h2>
+      <h2 class="setting-label" id="lbl-code-bridge">로컬 코드 연동 (모든 비서 공통)</h2>
       <div class="checklist checklist-2col">
-        <label class="check-item"><input type="radio" name="cb-agent" value="claude" checked><span>Claude</span></label>
-        <label class="check-item"><input type="radio" name="cb-agent" value="antigravity"><span>Antigravity</span></label>
-      </div>
-      <div class="checklist checklist-2col" style="margin-top:6px">
         <label class="check-item"><input type="radio" name="cb-mode" value="read" checked><span>승인 후 작업</span></label>
         <label class="check-item"><input type="radio" name="cb-mode" value="work"><span>[작업] 즉시</span></label>
       </div>
@@ -491,7 +487,7 @@
         <select id="cb-repo-select" class="cb-select" aria-label="연결할 저장소 선택"></select>
         <button type="button" id="cb-insert-btn" class="cb-insert-btn">입력창에 넣기</button>
       </div>
-      <p class="cb-settings-hint">평소에는 채팅에서 <code>@Claude 저장소명 ...</code>으로 바로 물어보시면 필요할 때 자동으로 승인을 요청합니다.</p>
+      <p class="cb-settings-hint">어느 비서와 대화하든 적용됩니다. 기본은 <strong>승인 후 작업</strong>이며 필요할 때 먼저 승인을 요청합니다.</p>
     </section>
 
     <section class="setting-group" id="role-key-row" aria-labelledby="lbl-role-key">
@@ -518,6 +514,6 @@
   </form>
 </dialog>
 
-<script src="app.js?v=20261227e"></script>
+<script src="app.js?v=20261227f"></script>
 </body>
 </html>
