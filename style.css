@@ -2719,3 +2719,100 @@ button.tool:active,
   .logout-btn { padding: 4px 6px; font-size: 11px; }
 }
 
+/* ------------------------------------------------------------------ Antigravity / Claude Code 스타일 코드·명령 복사 카드 */
+.code-card {
+  margin: 8px 0;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  max-width: 100%;
+  white-space: normal;
+}
+.code-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 6px 12px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.code-card-lang {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.code-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--btn-surface-bg);
+  box-shadow: var(--btn-surface-shadow);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--dur-spring) var(--ease-spring), color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.code-copy-btn .copy-ico {
+  width: 13px;
+  height: 13px;
+}
+.code-copy-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--btn-surface-shadow-hover);
+}
+.code-copy-btn:active {
+  transform: translateY(1px) scale(0.95);
+  box-shadow: var(--btn-surface-shadow-active);
+}
+.code-copy-btn.is-copied {
+  color: var(--success);
+  border-color: rgba(48, 209, 88, 0.45);
+}
+.code-card-pre {
+  margin: 0;
+  padding: 11px 13px;
+  font-size: 12.8px;
+  line-height: 1.55;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.code-card-pre code {
+  font-family: inherit;
+  background: transparent;
+  padding: 0;
+}
+.code-card .tok-cmd { color: #D6336C; font-weight: 600; }
+.code-card .tok-flag { color: #C76B00; }
+.code-card .tok-str { color: #2B7A0B; }
+.code-card .tok-op { color: #8B5A2B; font-weight: 600; }
+.code-card .tok-kw { color: #9C36B5; font-weight: 600; }
+.code-card .tok-cmt { color: var(--text-tertiary); font-style: italic; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .code-card .tok-cmd { color: #FF75A0; }
+  :root:not([data-theme="light"]) .code-card .tok-flag { color: #FFB347; }
+  :root:not([data-theme="light"]) .code-card .tok-str { color: #7CE38B; }
+  :root:not([data-theme="light"]) .code-card .tok-op { color: #79C0FF; }
+  :root:not([data-theme="light"]) .code-card .tok-kw { color: #D2A8FF; }
+}
+:root[data-theme="dark"] .code-card .tok-cmd { color: #FF75A0; }
+:root[data-theme="dark"] .code-card .tok-flag { color: #FFB347; }
+:root[data-theme="dark"] .code-card .tok-str { color: #7CE38B; }
+:root[data-theme="dark"] .code-card .tok-op { color: #79C0FF; }
+:root[data-theme="dark"] .code-card .tok-kw { color: #D2A8FF; }
+
