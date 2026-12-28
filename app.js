@@ -2729,7 +2729,6 @@ const DEFAULT_BRIDGE_REPOS = [
   "ArchiveTools", "AtmoTable", "Instron", "OCS_Alarm",
   "docutrans", "shaheen-pe-pfd", "shiftAlarm",
 ];
-let bridgeAgent = localStorage.getItem("ai-office-cb-agent") || "claude";
 let bridgeWorkMode = localStorage.getItem("ai-office-cb-mode") === "work";
 
 function loadBridgeRepos() {
@@ -2754,9 +2753,6 @@ function saveCustomBridgeRepo(name) {
 
 function renderCodeBridgeSettings() {
   const repoSel = $("#cb-repo-select");
-  document.querySelectorAll('input[name="cb-agent"]').forEach((el) => {
-    el.checked = el.value === bridgeAgent;
-  });
   document.querySelectorAll('input[name="cb-mode"]').forEach((el) => {
     el.checked = el.value === (bridgeWorkMode ? "work" : "read");
   });
@@ -2783,22 +2779,27 @@ function applyCodeBridgePrefix() {
   const repoSel = $("#cb-repo-select");
   if (!input || !repoSel) return;
   const repo = repoSel.value && repoSel.value !== "__add__" ? repoSel.value : "";
-  const mention = bridgeAgent === "antigravity" ? "@Antigravity" : "@Claude";
-  const parts = [mention];
+  const parts = [];
   if (bridgeWorkMode) parts.push("[작업]");
   if (repo) parts.push(repo);
-  const prefix = parts.join(" ") + " ";
+  const tag = parts.length ? parts.join(" ") + " " : "";
 
-  let rest = input.value || "";
+  let rest = (input.value || "").trimStart();
+  let existingMention = "";
+  const mentionMatch = rest.match(/^(@\S+)\s*/);
+  if (mentionMatch) {
+    existingMention = mentionMatch[1] + " ";
+    rest = rest.slice(mentionMatch[0].length);
+  }
   const knownRepos = loadBridgeRepos().map((r) => r.toLowerCase());
-  const headMatch = rest.match(/^\s*@(?:클로드|안티그래비티|안티|claude|antigravity)\s+(?:\[작업\]\s+)?(?:([A-Za-z0-9_.-]+)\s+)?/i);
-  if (headMatch) {
+  const headMatch = rest.match(/^(?:\[작업\]\s+)?(?:([A-Za-z0-9_.-]+)\s+)?/i);
+  if (headMatch && headMatch[0]) {
     const maybeRepo = (headMatch[1] || "").toLowerCase();
     if (headMatch[0].includes("[작업]") || (maybeRepo && knownRepos.includes(maybeRepo))) {
       rest = rest.slice(headMatch[0].length);
     }
   }
-  input.value = prefix + rest.trimStart();
+  input.value = existingMention + tag + rest.trimStart();
   input.dispatchEvent(new Event("input"));
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
@@ -2830,14 +2831,6 @@ async function sendQuickBridgeAction(agentSource, command, toastText) {
     updateSendState();
   }
 }
-
-document.querySelectorAll('input[name="cb-agent"]').forEach((el) => {
-  el.addEventListener("change", () => {
-    if (!el.checked) return;
-    bridgeAgent = el.value === "antigravity" ? "antigravity" : "claude";
-    localStorage.setItem("ai-office-cb-agent", bridgeAgent);
-  });
-});
 
 document.querySelectorAll('input[name="cb-mode"]').forEach((el) => {
   el.addEventListener("change", () => {
