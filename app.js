@@ -2586,6 +2586,58 @@ window.hydratePendingMath = function hydratePendingMath() {
 
 const CURRENCY_ONLY_RE = /^\s*\d[\d,.\s]*(?:[kKmMbB]|원|달러|USD|KRW)?\s*$/;
 
+function escapeHtmlText(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function highlightCodeSyntax(code, lang) {
+  const norm = String(lang || "").toLowerCase();
+  const isShell = ["bash", "sh", "zsh", "shell", "console", "terminal"].includes(norm);
+  const esc = escapeHtmlText(code);
+  if (!isShell) {
+    // Lightweight safe highlighting for strings, comments, and common keywords
+    return esc.replace(
+      /(#[^\n]*|\/\/[^\n]*|"(?:\\.|[^"\n])*"|'(?:\\.|[^'\n])*'|\b(?:def|class|return|import|from|const|let|var|function|async|await|if|else|for|while|try|catch|true|false|null|None|func|struct|guard)\b)/g,
+      (m) => {
+        if (m.startsWith("#") || m.startsWith("//")) return `<span class="tok-cmt">${m}</span>`;
+        if (m.startsWith('"') || m.startsWith("'")) return `<span class="tok-str">${m}</span>`;
+        return `<span class="tok-kw">${m}</span>`;
+      }
+    );
+  }
+  // Shell command highlighting matching Antigravity / Claude Code card palette
+  const tokenRe = /("(?:\\.|[^"])*"|'(?:[^']*)'|#[^\n]*|&&|\|\||\||\s--?[A-Za-z0-9][A-Za-z0-9_-]*|\b(?:git|bash|sh|zsh|ssh|scp|curl|open|python3|python|pip|pip3|npm|npx|node|brew|sudo|chmod|mkdir|cp|mv|rm|cat|echo|cd|ls|sed|grep|rg|awk|tar|ditto|xattr|systemctl|journalctl|gh|pytest|swiftc|docker)\b)/g;
+  return esc.replace(tokenRe, (m) => {
+    if (m.startsWith("#")) return `<span class="tok-cmt">${m}</span>`;
+    if (m.startsWith('"') || m.startsWith("'")) return `<span class="tok-str">${m}</span>`;
+    if (m === "&&" || m === "||" || m === "|") return `<span class="tok-op">${m}</span>`;
+    if (/^\s-/.test(m)) return m[0] + `<span class="tok-flag">${m.slice(1)}</span>`;
+    return `<span class="tok-cmd">${m}</span>`;
+  });
+}
+
+function renderCodeCardHTML(lang, rawCode) {
+  const cleanCode = String(rawCode || "").replace(/^\n+|\n+$/g, "");
+  const label = (lang || "code").toLowerCase();
+  const highlighted = highlightCodeSyntax(cleanCode, label);
+  const encoded = escapeHtmlAttr(cleanCode);
+  return (
+    `<div class="code-card" data-lang="${escapeHtmlAttr(label)}">` +
+      `<div class="code-card-head">` +
+        `<span class="code-card-lang">${escapeHtmlText(label)}</span>` +
+        `<button type="button" class="code-copy-btn" data-copy-code="${encoded}" aria-label="코드 복사" title="클립보드에 복사">` +
+          `<svg class="copy-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>` +
+          `<span class="copy-lbl">복사</span>` +
+        `</button>` +
+      `</div>` +
+      `<pre class="code-card-pre"><code>${highlighted}</code></pre>` +
+    `</div>`
+  );
+}
+
 function formatRichText(text) {
   const placeholders = [];
   const stash = (html) => {
@@ -2594,7 +2646,11 @@ function formatRichText(text) {
     return `\u0000TOK${idx}\u0000`;
   };
 
-  let src = String(text || "");
+  let src = String(text || "").replace(/\r\n/g, "\n");
+  // 0. Extract fenced code blocks first -> Antigravity/Claude-Code style copyable cards
+  src = src.replace(/(^|\n)```([A-Za-z0-9_+#.-]*)(?:[ \t]+[^\n]*)?\n([\s\S]*?)\n```(?=[ \t]*(?:\n|$))/g, (_, lead, lang, code) => {
+    return `${lead}${stash(renderCodeCardHTML(lang, code))}`;
+  });
   // 1. Protect inline code first so $vars inside code are never treated as LaTeX
   src = src.replace(/`([^`\n]+)`/g, (_, code) => {
     const esc = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -3441,5 +3497,25 @@ window.addEventListener("orientationchange", syncMobileViewportHeight, { passive
 if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", syncMobileViewportHeight, { passive: true });
 }
+
+// ------------------------------------------------------------------ 코드 카드 원클릭 복사
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target && ev.target.closest ? ev.target.closest(".code-copy-btn") : null;
+  if (!btn) return;
+  const code = btn.getAttribute("data-copy-code") || "";
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    const lbl = btn.querySelector(".copy-lbl");
+    btn.classList.add("is-copied");
+    if (lbl) lbl.textContent = "복사됨";
+    setTimeout(() => {
+      btn.classList.remove("is-copied");
+      if (lbl) lbl.textContent = "복사";
+    }, 1500);
+  } catch {
+    setStatus("클립보드 복사에 실패했어요.", true);
+  }
+});
 
 boot();
