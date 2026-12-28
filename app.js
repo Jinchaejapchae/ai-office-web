@@ -31,6 +31,8 @@ let sessionsList = [];
 let workspaceTab = "files"; // "files" | "board"
 let selectedArtifactId = null;
 const dismissedArtifactIds = new Set();
+const serverDeletedArtifactIds = new Set();
+let wsFileListFilter = "all";
 let lastRenderedArtifactsKey = "";
 let lastRenderedPreviewKey = "";
 
@@ -682,6 +684,10 @@ function renderFeed(data) {
   renderBriefing(data);
   renderConclusion(data);
   renderAgendas(data.agendas || []);
+  if (Array.isArray(data.deleted_artifacts)) {
+    serverDeletedArtifactIds.clear();
+    for (const id of data.deleted_artifacts) serverDeletedArtifactIds.add(String(id));
+  }
   renderActivityTray(items);
   renderWorkspace(items);
   const feed = $("#feed");
@@ -2243,18 +2249,168 @@ function renderActivityTray(items) {
 // ------------------------------------------------------------------ 오른쪽 워크스페이스 (시각화 · 파일 + 협업 보드)
 
 function setWorkspaceTab(tab) {
-  workspaceTab = tab === "board" ? "board" : "files";
+  workspaceTab = (tab === "board" || tab === "list") ? tab : "files";
   const filesTab = $("#ws-tab-files");
+  const listTab = $("#ws-tab-list");
   const boardTab = $("#ws-tab-board");
   const filesPanel = $("#ws-panel-files");
+  const listPanel = $("#ws-panel-list");
   const boardPanel = $("#ws-panel-board");
   if (filesTab) filesTab.setAttribute("aria-selected", String(workspaceTab === "files"));
+  if (listTab) listTab.setAttribute("aria-selected", String(workspaceTab === "list"));
   if (boardTab) boardTab.setAttribute("aria-selected", String(workspaceTab === "board"));
   if (filesPanel) filesPanel.hidden = workspaceTab !== "files";
+  if (listPanel) listPanel.hidden = workspaceTab !== "list";
   if (boardPanel) boardPanel.hidden = workspaceTab !== "board";
 }
 $("#ws-tab-files")?.addEventListener("click", () => setWorkspaceTab("files"));
+$("#ws-tab-list")?.addEventListener("click", () => setWorkspaceTab("list"));
 $("#ws-tab-board")?.addEventListener("click", () => setWorkspaceTab("board"));
+$$(".ws-list-filter-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    wsFileListFilter = btn.dataset.wsFilter || "all";
+    $$(".ws-list-filter-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+    lastRenderedArtifactsKey = "";
+    renderWorkspace(lastItems);
+  });
+});
+
+async function permanentlyDeleteWorkspaceArtifact(art) {
+  if (!art) return;
+  const isUploaded = !!art.url;
+  const msg = isUploaded
+    ? `'${art.name}'을(를) 서버와 대화 첨부에서 완전히 삭제할까요? (되돌릴 수 없습니다)`
+    : `'${art.name}'을(를) 이 방의 파일 목록에서 영구 삭제할까요?`;
+  if (!window.confirm(msg)) return;
+  try {
+    if (isUploaded) {
+      const m = String(art.url).match(/\/api\/chat\/attachment\/([^/?#]+)/);
+      const attId = m ? m[1] : "";
+      if (!attId) throw new Error("첨부 ID를 확인할 수 없습니다.");
+      await api(`/api/chat/attachment/${encodeURIComponent(attId)}`, { method: "DELETE" });
+    } else {
+      await api("/api/chat/artifact/delete", {
+        method: "POST",
+        body: JSON.stringify({ artifact_id: art.id }),
+      });
+    }
+    serverDeletedArtifactIds.add(art.id);
+    if (selectedArtifactId === art.id) selectedArtifactId = null;
+    lastRenderedArtifactsKey = "";
+    lastRenderedPreviewKey = "";
+    lastFeedEtag = "";
+    showToast(`'${art.name}'을(를) 완전히 삭제했습니다.`);
+    await refreshFeed();
+  } catch (err) {
+    setStatus(`파일 삭제 실패: ${err.message || err}`);
+  }
+}
+
+function renderWorkspaceFileList(visibleNewestFirst, hiddenCount) {
+  const host = $("#ws-file-list");
+  if (!host) return;
+  const uploadedCount = visibleNewestFirst.filter((a) => !!a.url).length;
+  const generatedCount = visibleNewestFirst.length - uploadedCount;
+  $$(".ws-list-filter-btn").forEach((btn) => {
+    const f = btn.dataset.wsFilter || "all";
+    if (f === "all") btn.textContent = `전체 ${visibleNewestFirst.length}`;
+    else if (f === "uploaded") btn.textContent = `업로드 ${uploadedCount}`;
+    else if (f === "generated") btn.textContent = `생성 ${generatedCount}`;
+  });
+
+  const rows = visibleNewestFirst.filter((a) => {
+    if (wsFileListFilter === "uploaded") return !!a.url;
+    if (wsFileListFilter === "generated") return !a.url;
+    return true;
+  });
+
+  host.innerHTML = "";
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "ws-empty";
+    const p1 = document.createElement("p");
+    p1.className = "ws-empty-title";
+    p1.textContent = wsFileListFilter === "uploaded"
+      ? "업로드된 파일이 없습니다"
+      : (wsFileListFilter === "generated" ? "생성된 파일이 없습니다" : "파일이 없습니다");
+    const p2 = document.createElement("p");
+    p2.className = "ws-empty-sub";
+    p2.textContent = "사진·문서를 첨부하거나 비서에게 시각화·코드 제작을 요청하면 이곳에 목록으로 정리됩니다.";
+    empty.append(p1, p2);
+    if (hiddenCount > 0) {
+      const rb = document.createElement("button");
+      rb.type = "button";
+      rb.className = "ws-list-btn";
+      rb.textContent = `숨긴 파일 ${hiddenCount}개 복원`;
+      rb.addEventListener("click", () => {
+        dismissedArtifactIds.clear();
+        lastRenderedArtifactsKey = "";
+        renderWorkspace(lastItems);
+      });
+      empty.appendChild(rb);
+    }
+    host.appendChild(empty);
+    return;
+  }
+
+  for (const art of rows) {
+    const isUploaded = !!art.url;
+    const row = document.createElement("div");
+    row.className = "ws-list-row";
+
+    const icon = document.createElement("span");
+    icon.className = "ws-list-icon " + (isUploaded ? "is-uploaded" : "is-generated");
+    icon.textContent = art.kind === "image" ? "🖼️" : (art.kind === "html" || art.kind === "svg" ? "✨" : "📄");
+
+    const info = document.createElement("div");
+    info.className = "ws-list-info";
+    const titleRow = document.createElement("div");
+    titleRow.className = "ws-list-title-row";
+    const nameEl = document.createElement("span");
+    nameEl.className = "ws-list-name";
+    nameEl.textContent = art.name;
+    nameEl.title = art.name;
+    const tagEl = document.createElement("span");
+    tagEl.className = "ws-list-badge " + (isUploaded ? "is-uploaded" : "is-generated");
+    tagEl.textContent = isUploaded ? "업로드" : "생성";
+    titleRow.append(nameEl, tagEl);
+
+    const sub = document.createElement("span");
+    sub.className = "ws-list-sub";
+    const shortT = art.ts ? fmtShortTime(art.ts) : "";
+    sub.textContent = shortT ? `${art.author} · ${shortT}` : art.author;
+    info.append(titleRow, sub);
+
+    const acts = document.createElement("div");
+    acts.className = "ws-list-actions";
+    const viewBtn = document.createElement("button");
+    viewBtn.type = "button";
+    viewBtn.className = "ws-list-btn";
+    viewBtn.textContent = "보기";
+    viewBtn.addEventListener("click", () => {
+      selectedArtifactId = art.id;
+      setWorkspaceTab("files");
+      renderWorkspace(lastItems);
+    });
+    const dlBtn = document.createElement("button");
+    dlBtn.type = "button";
+    dlBtn.className = "ws-list-btn";
+    dlBtn.textContent = "저장";
+    dlBtn.title = "다운로드";
+    dlBtn.addEventListener("click", () => downloadArtifact(art));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "ws-list-btn danger";
+    delBtn.textContent = "삭제";
+    delBtn.title = "서버와 목록에서 완전 삭제";
+    delBtn.addEventListener("click", () => permanentlyDeleteWorkspaceArtifact(art));
+
+    acts.append(viewBtn, dlBtn, delBtn);
+    row.append(icon, info, acts);
+    host.appendChild(row);
+  }
+}
 
 const CODE_EXT_MAP = {
   html: "html", htm: "html", svg: "svg",
@@ -2443,9 +2599,11 @@ function extractWorkspaceArtifacts(items) {
 }
 
 function renderWorkspace(items) {
-  const allArtifacts = extractWorkspaceArtifacts(items);
+  const allArtifacts = extractWorkspaceArtifacts(items)
+    .filter((a) => !serverDeletedArtifactIds.has(a.id));
   const visible = allArtifacts.filter((a) => !dismissedArtifactIds.has(a.id));
   const hiddenCount = allArtifacts.length - visible.length;
+  const newestFirst = [...visible].reverse();
 
   const badge = $("#workspace-badge");
   if (badge) {
@@ -2458,19 +2616,25 @@ function renderWorkspace(items) {
 
   // 선택된 파일 보정
   if (!selectedArtifactId || !visible.some((a) => a.id === selectedArtifactId)) {
-    selectedArtifactId = visible.length ? visible[visible.length - 1].id : null;
+    selectedArtifactId = newestFirst.length ? newestFirst[0].id : null;
   }
 
-  const tabsKey = visible.map((a) => a.id).join("|") + "::" + selectedArtifactId + "::" + hiddenCount;
+  const tabsKey = newestFirst.map((a) => a.id).join("|") + "::" + selectedArtifactId + "::" + hiddenCount + "::" + wsFileListFilter;
   if (tabsKey !== lastRenderedArtifactsKey) {
     lastRenderedArtifactsKey = tabsKey;
+    renderWorkspaceFileList(newestFirst, hiddenCount);
     const tabsWrap = $("#ws-file-tabs-wrap");
     const tabsEl = $("#ws-file-tabs");
     const restoreBtn = $("#ws-restore-btn");
     if (tabsWrap && tabsEl) {
       tabsWrap.hidden = visible.length === 0 && hiddenCount === 0;
       tabsEl.innerHTML = "";
-      for (const art of visible) {
+      let recentTop3 = newestFirst.slice(0, 3);
+      const selectedArt = newestFirst.find((a) => a.id === selectedArtifactId);
+      if (selectedArt && !recentTop3.some((a) => a.id === selectedArt.id)) {
+        recentTop3 = [selectedArt, ...newestFirst.filter((a) => a.id !== selectedArt.id).slice(0, 2)];
+      }
+      for (const art of recentTop3) {
         const chip = document.createElement("div");
         chip.className = "ws-file-chip" + (art.id === selectedArtifactId ? " active" : "");
 
@@ -2487,8 +2651,8 @@ function renderWorkspace(items) {
         const closeBtn = document.createElement("button");
         closeBtn.type = "button";
         closeBtn.className = "ws-file-chip-close";
-        closeBtn.title = "이 파일 탭 닫기";
-        closeBtn.setAttribute("aria-label", `${art.name} 닫기`);
+        closeBtn.title = "이 파일 탭 숨기기";
+        closeBtn.setAttribute("aria-label", `${art.name} 숨기기`);
         closeBtn.textContent = "✕";
         closeBtn.addEventListener("click", (ev) => {
           ev.stopPropagation();
@@ -2499,6 +2663,15 @@ function renderWorkspace(items) {
 
         chip.append(btn, closeBtn);
         tabsEl.appendChild(chip);
+      }
+      if (newestFirst.length > 3) {
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "ws-more-btn";
+        moreBtn.textContent = `전체 ${newestFirst.length}개 →`;
+        moreBtn.title = "파일 탭에서 전체 파일 목록 보기 및 삭제";
+        moreBtn.addEventListener("click", () => setWorkspaceTab("list"));
+        tabsEl.appendChild(moreBtn);
       }
       if (restoreBtn) {
         restoreBtn.hidden = hiddenCount === 0;
