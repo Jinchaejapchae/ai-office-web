@@ -93,6 +93,8 @@ function logout() {
   if ($("#mac-release-section")) $("#mac-release-section").hidden = true;
   if ($("#info-dialog")?.open) $("#info-dialog").close();
   feedNodes.clear();
+  feedHydrated = false;
+  clearOptimisticBubble();
   ackSent.clear();
   artifactItemCache.clear();
   lastFeedSig = "";
@@ -331,10 +333,58 @@ function feedItemNode(item) {
 // 바뀐 항목만 새 노드로 만들고 나머지는 그대로 둔다.
 // 5초마다 전부 지우고 다시 그리면 재생 중인 영상이 멈추고, 사진이 깜빡이고,
 // 글을 드래그해 고르던 것이 풀리고, 화면 읽기 프로그램이 대화 전체를 다시 읽는다.
+let feedHydrated = false;
+let optimisticNode = null;
+let optimisticMessageText = "";
+
+function prefersReducedMotion() {
+  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function markEnteringNode(node) {
+  if (!node || prefersReducedMotion()) return;
+  node.classList.add("is-entering");
+  const clear = () => node.classList.remove("is-entering");
+  node.addEventListener("animationend", clear, { once: true });
+  setTimeout(clear, 460);
+}
+
+function clearOptimisticBubble() {
+  if (optimisticNode && optimisticNode.parentNode) {
+    optimisticNode.remove();
+  }
+  optimisticNode = null;
+  optimisticMessageText = "";
+}
+
+function showOptimisticBubble(message) {
+  const feed = $("#feed");
+  if (!feed) return;
+  clearOptimisticBubble();
+  const fakeItem = {
+    id: `opt-${Date.now()}`,
+    source: "web",
+    message: message || "(첨부 파일)",
+    created_at: new Date().toISOString(),
+    status: "done",
+  };
+  const node = bubble("web", fakeItem.message, fakeItem, false);
+  node.classList.add("is-optimistic");
+  markEnteringNode(node);
+  optimisticNode = node;
+  optimisticMessageText = (message || "").trim();
+  feed.classList.remove("is-empty");
+  feed.appendChild(node);
+  scrollFeedToBottomIfPinned(true, true);
+}
+
 function syncFeedNodes(feed, items) {
   const wanted = [];
   const used = new Set();
   let lastDayKey = "";
+  let addedNewNode = false;
+  let newestAgentNode = null;
+  let matchedOptimistic = false;
   items.forEach((item, idx) => {
     const refIso = item.replied_at || item.created_at;
     const dayKey = fmtDayKey(refIso);
@@ -351,15 +401,42 @@ function syncFeedNodes(feed, items) {
     const sig = JSON.stringify(item) + (original && !item.reply_quote
       ? "|" + (original.message || original.reply || "") : "");
     let entry = feedNodes.get(key);
+    const isNew = !entry;
+    const wasPending = !!(entry && entry.wasPending);
+    const isPendingNow = item.source !== "web" && item.status === "pending" && !item.reply && !(item.attachments || []).length;
     if (!entry || entry.sig !== sig) {
       const node = feedItemNode(item);
-      entry = node ? { sig, node } : null;
+      if (node && feedHydrated && (isNew || (wasPending && !isPendingNow))) {
+        const isSameAsOptimistic = (
+          isNew &&
+          item.source === "web" &&
+          optimisticMessageText &&
+          String(item.message || "").trim() === optimisticMessageText &&
+          idx >= items.length - 4
+        );
+        if (isSameAsOptimistic) {
+          matchedOptimistic = true;
+        } else {
+          markEnteringNode(node);
+          addedNewNode = true;
+          if (item.source !== "web" && !isPendingNow && !item.passed) {
+            newestAgentNode = node;
+          }
+        }
+      }
+      entry = node ? { sig, node, wasPending: isPendingNow } : null;
       if (entry) feedNodes.set(key, entry); else feedNodes.delete(key);
     }
     if (!entry) return;
     used.add(key);
     wanted.push(entry.node);
   });
+  if (matchedOptimistic || !sending) {
+    optimisticNode = null;
+    optimisticMessageText = "";
+  } else if (optimisticNode) {
+    wanted.push(optimisticNode);
+  }
   for (const key of [...feedNodes.keys()]) {
     if (!used.has(key)) feedNodes.delete(key);
   }
@@ -369,6 +446,8 @@ function syncFeedNodes(feed, items) {
     feed.insertBefore(node, cur);
   }
   while (cur) { const next = cur.nextSibling; cur.remove(); cur = next; }
+  feedHydrated = true;
+  return { addedNewNode, newestAgentNode };
 }
 
 let lastProgrammaticScrollAt = 0;
@@ -387,7 +466,7 @@ function updateScrollBottomBtn(feed = $("#feed")) {
   btn.hidden = feedPinned || !hasOverflow;
 }
 
-function scrollFeedToBottomIfPinned(force = false) {
+function scrollFeedToBottomIfPinned(force = false, smooth = false, focusNode = null) {
   if (force) feedPinned = true;
   if (!feedPinned) {
     updateScrollBottomBtn();
@@ -395,17 +474,34 @@ function scrollFeedToBottomIfPinned(force = false) {
   }
   const feed = $("#feed");
   if (!feed) return;
+  const useSmooth = smooth && !prefersReducedMotion();
   const snap = () => {
     if (!feedPinned) return;
-    lastProgrammaticScrollAt = performance.now();
-    feed.scrollTop = feed.scrollHeight;
-    lastFeedScrollTop = feed.scrollTop;
+    lastProgrammaticScrollAt = performance.now() + (useSmooth ? 280 : 0);
+    let targetTop = feed.scrollHeight;
+    let alignTopForTallReply = false;
+    if (
+      !force &&
+      focusNode &&
+      focusNode.parentNode === feed &&
+      feed.clientHeight > 0 &&
+      focusNode.offsetHeight > feed.clientHeight * 0.62
+    ) {
+      targetTop = Math.max(0, focusNode.offsetTop - 20);
+      alignTopForTallReply = true;
+    }
+    if (useSmooth && typeof feed.scrollTo === "function") {
+      feed.scrollTo({ top: targetTop, behavior: "smooth" });
+    } else {
+      feed.scrollTop = targetTop;
+    }
+    lastFeedScrollTop = alignTopForTallReply ? targetTop : feed.scrollTop;
     lastFeedClientHeight = feed.clientHeight;
     lastFeedScrollHeight = feed.scrollHeight;
     updateScrollBottomBtn(feed);
   };
   snap();
-  requestAnimationFrame(snap);
+  if (!useSmooth) requestAnimationFrame(snap);
 }
 
 (() => {
@@ -589,7 +685,7 @@ function renderFeed(data) {
   renderActivityTray(items);
   renderWorkspace(items);
   const feed = $("#feed");
-  syncFeedNodes(feed, items);
+  const { addedNewNode, newestAgentNode } = syncFeedNodes(feed, items);
   // 대화가 하나도 없으면 빈 화면 가운데에 첫 질문을 띄운다
   feed.classList.toggle("is-empty", !feed.firstChild);
 
@@ -613,7 +709,7 @@ function renderFeed(data) {
   } else {
     setStatus("");
   }
-  scrollFeedToBottomIfPinned();
+  scrollFeedToBottomIfPinned(false, addedNewNode, newestAgentNode);
 }
 
 // 읽음 처리: 같은 항목을 5초마다 다시 보내지 않고, 실패하면 다음에 다시 보낸다
@@ -1229,8 +1325,17 @@ $("#composer").addEventListener("submit", async (event) => {
 
   input.value = "";
   input.style.height = "";
+  const sendBtn = $("#send-btn");
+  if (sendBtn && !prefersReducedMotion()) {
+    sendBtn.classList.remove("is-launching");
+    void sendBtn.offsetWidth;
+    sendBtn.classList.add("is-launching");
+    setTimeout(() => sendBtn.classList.remove("is-launching"), 360);
+  }
+  showOptimisticBubble(message || (pendingAttachments.length ? "(첨부 파일)" : ""));
   sending = true;
   updateSendState();
+  paintActivityStatusLine();
   try {
     await api("/api/chat/send", { method: "POST", body: JSON.stringify(payload) });
     clearReplyTarget();
@@ -1238,14 +1343,16 @@ $("#composer").addEventListener("submit", async (event) => {
     renderAttachBar();
     if (payload.agenda_id) selectedAgendaId = null;
     feedPinned = true;  // 내가 보낸 말은 바로 보이게
-    refreshFeed();
+    await refreshFeed();
   } catch (err) {
+    clearOptimisticBubble();
     // 전송 중에 새로 입력한 글이 있으면 덮어쓰지 않는다
     if (!input.value) input.value = message;
     setStatus(err.message);
   } finally {
     sending = false;
     updateSendState();
+    paintActivityStatusLine();
   }
 });
 
@@ -1831,6 +1938,8 @@ $("#workspace-close-btn")?.addEventListener("click", () => {
 function selectSession(sid) {
   currentSessionId = sid || "default";
   localStorage.setItem("ai-office-session-id", currentSessionId);
+  feedHydrated = false;
+  clearOptimisticBubble();
   selectedArtifactId = null;
   lastRenderedArtifactsKey = "";
   lastRenderedPreviewKey = "";
@@ -2026,15 +2135,65 @@ function paintActivityStatusLine() {
   const tray = $("#activity-tray");
   if (!tray) return;
   const unique = activityPendingCache;
-  if (!unique.length) {
+  if (!unique.length && !sending) {
     tray.hidden = true;
-    tray.innerHTML = "";
+    tray.dataset.agentSig = "";
     if (activityTimerId) {
       clearInterval(activityTimerId);
       activityTimerId = null;
     }
     return;
   }
+
+  const isDispatchingOnly = !unique.length && sending;
+  const agentSig = isDispatchingOnly
+    ? "__sending__"
+    : unique.slice(0, 3).map((u) => u.source).join(",");
+
+  if (tray.dataset.agentSig !== agentSig || !tray.querySelector(".activity-summary")) {
+    tray.dataset.agentSig = agentSig;
+    tray.innerHTML = "";
+
+    const wave = document.createElement("span");
+    wave.className = "activity-wave";
+    wave.setAttribute("aria-hidden", "true");
+    wave.innerHTML = "<span></span><span></span><span></span>";
+
+    const avatars = document.createElement("span");
+    avatars.className = "activity-avatars";
+    if (!isDispatchingOnly) {
+      for (const u of unique.slice(0, 3)) {
+        avatars.appendChild(createAgentBadge(u.source, "agent-badge-xs"));
+      }
+    }
+
+    const textEl = document.createElement("span");
+    textEl.className = "activity-summary is-thinking";
+
+    const timeEl = document.createElement("span");
+    timeEl.className = "activity-elapsed";
+
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.className = "activity-stop-btn";
+    stopBtn.title = "무한 대기 중인 지시를 즉시 중지";
+    stopBtn.addEventListener("click", cancelPendingItems);
+
+    tray.append(wave, avatars, textEl, timeEl, stopBtn);
+  }
+
+  const textEl = tray.querySelector(".activity-summary");
+  const timeEl = tray.querySelector(".activity-elapsed");
+  const stopBtn = tray.querySelector(".activity-stop-btn");
+
+  if (isDispatchingOnly) {
+    if (textEl) textEl.textContent = "지시 전달 중 · 비서 호출 준비 중";
+    if (timeEl) timeEl.hidden = true;
+    if (stopBtn) stopBtn.hidden = true;
+    tray.hidden = false;
+    return;
+  }
+
   const starts = unique
     .map((it) => Date.parse(it.created_at || ""))
     .filter((ts) => Number.isFinite(ts));
@@ -2045,38 +2204,22 @@ function paintActivityStatusLine() {
     ? `${NAMES[unique[0].source] || unique[0].source} · ${activityPhaseLabel(unique[0], elapsedSec)}`
     : `${unique.slice(0, 3).map((u) => NAMES[u.source] || u.source).join(", ")} 작업 중 (${unique.length}명)`;
 
-  tray.innerHTML = "";
-  const dot = document.createElement("span");
-  dot.className = "activity-pulse";
-
-  const avatars = document.createElement("span");
-  avatars.className = "activity-avatars";
-  for (const u of unique.slice(0, 3)) {
-    avatars.appendChild(createAgentBadge(u.source, "agent-badge-xs"));
+  if (textEl) textEl.textContent = summary;
+  if (timeEl) {
+    if (elapsedSec > 0) {
+      timeEl.hidden = false;
+      timeEl.textContent = elapsedSec >= 30
+        ? `· ${elapsedSec}초 · 평소보다 조금 걸리고 있어요`
+        : `· ${elapsedSec}초`;
+    } else {
+      timeEl.hidden = true;
+    }
   }
-
-  const textEl = document.createElement("span");
-  textEl.className = "activity-summary";
-  textEl.textContent = summary;
-
-  tray.append(dot, avatars, textEl);
-  if (elapsedSec > 0) {
-    const timeEl = document.createElement("span");
-    timeEl.className = "activity-elapsed";
-    timeEl.textContent = elapsedSec >= 30
-      ? `· ${elapsedSec}초 · 평소보다 조금 걸리고 있어요`
-      : `· ${elapsedSec}초`;
-    tray.appendChild(timeEl);
+  if (stopBtn) {
+    stopBtn.hidden = false;
+    stopBtn.disabled = cancellingPending;
+    stopBtn.textContent = cancellingPending ? "중지 중…" : "⏹ 중지";
   }
-
-  const stopBtn = document.createElement("button");
-  stopBtn.type = "button";
-  stopBtn.className = "activity-stop-btn";
-  stopBtn.disabled = cancellingPending;
-  stopBtn.textContent = cancellingPending ? "중지 중…" : "⏹ 중지";
-  stopBtn.title = "무한 대기 중인 지시를 즉시 중지";
-  stopBtn.addEventListener("click", cancelPendingItems);
-  tray.appendChild(stopBtn);
   tray.hidden = false;
 }
 
@@ -2756,12 +2899,90 @@ function formatRichText(text) {
     return stash(renderMathHTML(inner, false));
   });
 
+  const formatInline = (cellText) => {
+    let h = highlightMentions(cellText.trim());
+    h = h.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+    return h;
+  };
+
+  // 3.5. Extract GFM Markdown tables -> semantic responsive <table>
+  const splitRow = (line) => {
+    let trimmed = line.trim();
+    if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith("|")) trimmed = trimmed.slice(0, -1);
+    return trimmed.split("|").map((c) => c.trim());
+  };
+  const isSepRow = (line) => {
+    if (!line || !line.includes("-")) return false;
+    const cells = splitRow(line);
+    return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+  };
+  const parseAlign = (cell) => {
+    const t = cell.trim();
+    if (t.startsWith(":") && t.endsWith(":")) return "center";
+    if (t.endsWith(":")) return "right";
+    return "left";
+  };
+
+  const rawLines = src.split("\n");
+  const outLines = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    if (
+      i + 1 < rawLines.length &&
+      rawLines[i].includes("|") &&
+      isSepRow(rawLines[i + 1])
+    ) {
+      const headers = splitRow(rawLines[i]);
+      const sepCells = splitRow(rawLines[i + 1]);
+      if (headers.length >= 2 && sepCells.length >= 2) {
+        const colCount = Math.max(headers.length, sepCells.length);
+        const aligns = Array.from({ length: colCount }, (_, idx) => parseAlign(sepCells[idx] || "---"));
+        const bodyRows = [];
+        let j = i + 2;
+        while (j < rawLines.length && rawLines[j].includes("|") && rawLines[j].trim() !== "") {
+          if (rawLines[j].includes("\u0000TOK") && !rawLines[j].replace(/\u0000TOK\d+\u0000/g, "").includes("|")) {
+            break;
+          }
+          bodyRows.push(splitRow(rawLines[j]));
+          j++;
+        }
+        if (bodyRows.length > 0) {
+          const ths = Array.from({ length: colCount }, (_, idx) => {
+            const al = aligns[idx] !== "left" ? ` style="text-align:${aligns[idx]}"` : "";
+            return `<th${al}>${formatInline(headers[idx] || "")}</th>`;
+          }).join("");
+          const trs = bodyRows.map((row) => {
+            const tds = Array.from({ length: colCount }, (_, idx) => {
+              const al = aligns[idx] !== "left" ? ` style="text-align:${aligns[idx]}"` : "";
+              return `<td${al}>${formatInline(row[idx] || "")}</td>`;
+            }).join("");
+            return `<tr>${tds}</tr>`;
+          }).join("");
+          outLines.push(
+            stash(
+              `<div class="md-table-wrap" tabindex="0" role="region" aria-label="표">` +
+              `<table class="md-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>` +
+              `</div>`
+            )
+          );
+          i = j - 1;
+          continue;
+        }
+      }
+    }
+    outLines.push(rawLines[i]);
+  }
+  src = outLines.join("\n");
+
   // 4. Escape prose, highlight @mentions and **bold**
   let html = highlightMentions(src);
   html = html.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
 
-  // 5. Restore stashed inline code and rendered math
-  return html.replace(/\u0000TOK(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)] ?? "");
+  // 5. Restore stashed inline code, tables, and rendered math (nested tokens supported)
+  for (let pass = 0; pass < 3 && /\u0000TOK\d+\u0000/.test(html); pass++) {
+    html = html.replace(/\u0000TOK(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)] ?? "");
+  }
+  return html;
 }
 
 function openWorkspaceArtifact(id) {
