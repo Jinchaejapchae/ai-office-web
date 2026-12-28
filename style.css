@@ -3266,3 +3266,172 @@ html, body {
   cursor: zoom-in;
 }
 
+/* 지시 전송 직후 말풍선 스프링 등장 + 3점 웨이브 대기 트레이 + 전송 버튼 킥 */
+@keyframes msgSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.msg.is-entering {
+  animation: msgSlideIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@supports (animation-timing-function: linear(0, 1)) {
+  .msg.is-entering {
+    animation-timing-function: var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+    animation-duration: 340ms;
+  }
+}
+
+.msg.is-optimistic .bubble {
+  opacity: 0.92;
+  transition: opacity 200ms ease;
+}
+
+@keyframes sendLaunchKick {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  40% { transform: translate3d(0, -3px, 0) scale(0.94); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+#send-btn.is-launching svg {
+  animation: sendLaunchKick 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#activity-tray {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    display 220ms ease-out,
+    opacity 220ms ease-out,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+#activity-tray[hidden] {
+  display: none;
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+}
+@starting-style {
+  #activity-tray:not([hidden]) {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+
+.activity-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
+  flex: none;
+}
+.activity-wave span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: activityWaveDot 1.15s ease-in-out infinite;
+}
+.activity-wave span:nth-child(2) { animation-delay: 0.16s; }
+.activity-wave span:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes activityWaveDot {
+  0%, 80%, 100% {
+    opacity: 0.32;
+    transform: translate3d(0, 0, 0) scale(0.84);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.08);
+  }
+}
+
+.activity-summary.is-thinking {
+  background: linear-gradient(
+    90deg,
+    var(--text-secondary) 0%,
+    var(--text-primary) 50%,
+    var(--text-secondary) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: thinkingShimmer 2.4s linear infinite;
+}
+@keyframes thinkingShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg.is-entering,
+  #send-btn.is-launching svg,
+  .activity-wave span,
+  .activity-summary.is-thinking {
+    animation: none !important;
+  }
+  .activity-summary.is-thinking {
+    background: none;
+    color: var(--text-secondary);
+  }
+  #activity-tray {
+    transition-duration: 80ms;
+    transform: none;
+  }
+}
+
+/* 마크다운 표 렌더링 (반응형 가로 스크롤 + 고정 헤더) */
+.md-table-wrap {
+  margin: 8px 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+.md-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.md-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+.md-table th {
+  padding: 8px 11px;
+  text-align: left;
+  font-weight: 700;
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+.md-table td {
+  padding: 7px 11px;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.md-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.md-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--bg-subtle) 45%, transparent);
+}
+.md-table th + th,
+.md-table td + td {
+  border-left: 1px solid var(--border);
+}
+
