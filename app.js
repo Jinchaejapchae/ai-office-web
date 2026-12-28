@@ -606,7 +606,7 @@ function renderFeed(data) {
       const mentioned = (m.mentioned || []).map((p) => `@${NAMES[p] || p}`).join(" ");
       let state = queue ? `발언 큐: ${queue}` :
         (mentioned ? `${mentioned} 호출 대기 중` : "대기 중");
-      setStatus(`💬 자유 토론 (${names}, 발언 ${m.speech_count || 0}) — ${state}`);
+      setStatus(`💬 자유 토론 (${names}) — ${state}`);
     } else {
       setStatus(`🤝 순서제 회의 (${names}) — 다음 답변을 기다려요`);
     }
@@ -750,14 +750,6 @@ function bubble(source, text, item, pending = false) {
     tEl.textContent = timeInfo.text;
     if (timeInfo.title) tEl.title = timeInfo.title;
     meta.appendChild(tEl);
-  }
-  if (item.turn_index && item.meeting_turns > 1) {
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = item.mode === "free"
-      ? `발언 ${item.turn_index}`
-      : `회의 ${item.turn_index}`;
-    meta.appendChild(badge);
   }
   if (!pending) meta.appendChild(replyButton(item, NAMES[source], text));
   const body = document.createElement("div");
@@ -1047,20 +1039,24 @@ function attachmentBlock(item) {
   for (const meta of list) {
     const url = CONFIG.RELAY_URL + meta.url;
     if (meta.kind === "image") {
-      const link = document.createElement("a");
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "attach-image-btn";
+      btn.title = `${meta.filename || "사진"} 크게 보기`;
+      btn.setAttribute("aria-label", `${meta.filename || "사진"} 크게 보기`);
       const img = document.createElement("img");
       img.src = url;
-      img.alt = meta.filename;
+      img.alt = meta.filename || "첨부 사진";
       img.loading = "lazy";
       img.decoding = "async";
       img.className = "attach-image";
       // 사진이 늦게 뜨며 높이가 늘어도 맨 아래를 보던 중이면 계속 맨 아래에 붙여 둔다
       img.addEventListener("load", scrollFeedToBottomIfPinned, { once: true });
-      link.appendChild(img);
-      wrap.appendChild(link);
+      btn.addEventListener("click", () => {
+        openImageViewer(img.currentSrc || url, meta.filename || "사진", url);
+      });
+      btn.appendChild(img);
+      wrap.appendChild(btn);
     } else if (meta.kind === "video") {
       const video = document.createElement("video");
       video.src = url;
@@ -1443,7 +1439,7 @@ function renderBriefing(data) {
   const activeLines = active.map((m) => {
     const names = m.participants.map((p) => NAMES[p]).join(" · ");
     const modeLabel = m.mode === "free" ? "자유 토론" : "순서제";
-    return `${modeLabel} (${names}) 발언 ${m.speech_count || 0}/${m.meeting_turns} — ${snippet(m.topic, 50)}`;
+    return `${modeLabel} (${names}) — ${snippet(m.topic, 50)}`;
   });
   if (pendingCount) activeLines.push(`답변 대기 ${pendingCount}건`);
   briefList($("#brief-active"), activeLines, "없음");
@@ -2436,7 +2432,13 @@ function renderWorkspace(items) {
     wrap.className = "ws-preview-img-wrap";
     const img = document.createElement("img");
     img.alt = activeArt.name;
+    img.title = "터치하여 전체 화면 보기";
     fetchAuthBlobUrl(activeArt.url).then((u) => { if (u) img.src = u; });
+    img.addEventListener("click", () => {
+      if (img.currentSrc || img.src) {
+        openImageViewer(img.currentSrc || img.src, activeArt.name || "사진", img.currentSrc || img.src);
+      }
+    });
     wrap.appendChild(img);
     preview.appendChild(wrap);
   } else if (activeArt.url) {
@@ -3971,5 +3973,196 @@ $$(".skills-filter-btn").forEach((btn) => {
     renderSkillsStore();
   });
 });
+
+// ------------------------------------------------------------------ 전체화면 사진 뷰어 (화면 맞춤 + 확대/이동)
+const ivDialog = $("#image-viewer-dialog");
+const ivStage = $("#iv-stage");
+const ivImg = $("#iv-img");
+const ivTitle = $("#iv-title");
+const ivOpenOrig = $("#iv-open-orig");
+const ivZoomResetBtn = $("#iv-zoom-reset");
+let ivZoom = 1;
+let ivPanX = 0;
+let ivPanY = 0;
+const ivPointers = new Map();
+let ivPinchStartDist = 0;
+let ivPinchStartZoom = 1;
+let ivDragPointerId = null;
+let ivDragStartX = 0;
+let ivDragStartY = 0;
+let ivPanStartX = 0;
+let ivPanStartY = 0;
+let ivMoved = false;
+let ivLastTapAt = 0;
+
+function ivClampPan() {
+  if (ivZoom <= 1.01 || !ivImg || !ivStage) {
+    ivPanX = 0;
+    ivPanY = 0;
+    return;
+  }
+  const maxX = Math.max(0, (ivImg.clientWidth * ivZoom - ivStage.clientWidth) / 2 + 24);
+  const maxY = Math.max(0, (ivImg.clientHeight * ivZoom - ivStage.clientHeight) / 2 + 24);
+  ivPanX = Math.max(-maxX, Math.min(maxX, ivPanX));
+  ivPanY = Math.max(-maxY, Math.min(maxY, ivPanY));
+}
+
+function ivRenderTransform(smooth = false) {
+  if (!ivImg) return;
+  ivClampPan();
+  ivImg.style.transition = smooth ? "transform 160ms ease-out" : "none";
+  ivImg.style.transform = `translate3d(${ivPanX}px, ${ivPanY}px, 0) scale(${ivZoom})`;
+  ivImg.classList.toggle("is-zoomed", ivZoom > 1.01);
+  if (ivZoomResetBtn) {
+    ivZoomResetBtn.textContent = ivZoom <= 1.01 ? "맞춤" : `${Math.round(ivZoom * 100)}%`;
+  }
+}
+
+function ivSetZoom(nextZoom, smooth = false, focusClientX = null, focusClientY = null) {
+  const prevZoom = ivZoom;
+  const clamped = Math.max(1, Math.min(5, nextZoom));
+  if (clamped <= 1.01) {
+    ivZoom = 1;
+    ivPanX = 0;
+    ivPanY = 0;
+    ivRenderTransform(smooth);
+    return;
+  }
+  if (focusClientX !== null && focusClientY !== null && ivStage) {
+    const r = ivStage.getBoundingClientRect();
+    const dx = focusClientX - (r.left + r.width / 2);
+    const dy = focusClientY - (r.top + r.height / 2);
+    const ratio = clamped / prevZoom;
+    ivPanX = dx - (dx - ivPanX) * ratio;
+    ivPanY = dy - (dy - ivPanY) * ratio;
+  }
+  ivZoom = clamped;
+  ivRenderTransform(smooth);
+}
+
+function openImageViewer(src, title = "사진", origUrl = "") {
+  if (!ivDialog || !ivImg || !src) return;
+  ivImg.src = src;
+  ivImg.alt = title;
+  if (ivTitle) ivTitle.textContent = title || "사진";
+  if (ivOpenOrig) {
+    ivOpenOrig.href = origUrl || src;
+  }
+  ivZoom = 1;
+  ivPanX = 0;
+  ivPanY = 0;
+  ivPointers.clear();
+  ivDragPointerId = null;
+  if (!ivDialog.open) {
+    ivDialog.showModal();
+  }
+  ivRenderTransform(false);
+}
+
+if (ivDialog && ivStage && ivImg) {
+  $("#iv-zoom-in")?.addEventListener("click", () => ivSetZoom(ivZoom * 1.35, true));
+  $("#iv-zoom-out")?.addEventListener("click", () => ivSetZoom(ivZoom / 1.35, true));
+  ivZoomResetBtn?.addEventListener("click", () => ivSetZoom(1, true));
+
+  ivDialog.addEventListener("close", () => {
+    ivPointers.clear();
+    ivDragPointerId = null;
+    ivZoom = 1;
+    ivPanX = 0;
+    ivPanY = 0;
+    ivImg.src = "";
+    ivImg.classList.remove("is-zoomed", "is-dragging");
+  });
+
+  ivDialog.addEventListener("keydown", (e) => {
+    if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      ivSetZoom(ivZoom * 1.35, true);
+    } else if (e.key === "-" || e.key === "_") {
+      e.preventDefault();
+      ivSetZoom(ivZoom / 1.35, true);
+    } else if (e.key === "0") {
+      e.preventDefault();
+      ivSetZoom(1, true);
+    }
+  });
+
+  ivStage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const factor = e.ctrlKey
+      ? Math.exp(-e.deltaY * 0.012)
+      : (e.deltaY < 0 ? 1.16 : 1 / 1.16);
+    ivSetZoom(ivZoom * factor, false, e.clientX, e.clientY);
+  }, { passive: false });
+
+  ivStage.addEventListener("pointerdown", (e) => {
+    ivPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    ivMoved = false;
+    if (ivPointers.size === 2) {
+      const pts = [...ivPointers.values()];
+      ivPinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      ivPinchStartZoom = ivZoom;
+      ivDragPointerId = null;
+      ivImg.classList.remove("is-dragging");
+    } else if (ivPointers.size === 1) {
+      ivDragPointerId = e.pointerId;
+      ivDragStartX = e.clientX;
+      ivDragStartY = e.clientY;
+      ivPanStartX = ivPanX;
+      ivPanStartY = ivPanY;
+      if (ivZoom > 1.01) {
+        ivImg.classList.add("is-dragging");
+      }
+    }
+    try { ivStage.setPointerCapture(e.pointerId); } catch {}
+  });
+
+  ivStage.addEventListener("pointermove", (e) => {
+    if (!ivPointers.has(e.pointerId)) return;
+    ivPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ivPointers.size === 2) {
+      const pts = [...ivPointers.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      ivMoved = true;
+      ivSetZoom(ivPinchStartZoom * (dist / ivPinchStartDist), false, midX, midY);
+    } else if (ivPointers.size === 1 && ivDragPointerId === e.pointerId && ivZoom > 1.01) {
+      const dx = e.clientX - ivDragStartX;
+      const dy = e.clientY - ivDragStartY;
+      if (Math.hypot(dx, dy) > 5) ivMoved = true;
+      ivPanX = ivPanStartX + dx;
+      ivPanY = ivPanStartY + dy;
+      ivRenderTransform(false);
+    }
+  });
+
+  const endPointer = (e) => {
+    const wasSingle = ivPointers.size === 1 && ivDragPointerId === e.pointerId;
+    ivPointers.delete(e.pointerId);
+    if (ivPointers.size < 2) {
+      ivPinchStartDist = 0;
+    }
+    if (ivDragPointerId === e.pointerId) {
+      ivDragPointerId = null;
+      ivImg.classList.remove("is-dragging");
+    }
+    if (wasSingle && !ivMoved) {
+      const now = performance.now();
+      if (e.target === ivImg) {
+        if (now - ivLastTapAt < 300) {
+          ivLastTapAt = 0;
+          ivSetZoom(ivZoom > 1.05 ? 1 : 2.4, true, e.clientX, e.clientY);
+        } else {
+          ivLastTapAt = now;
+        }
+      } else if (e.target === ivStage) {
+        ivDialog.close();
+      }
+    }
+  };
+  ivStage.addEventListener("pointerup", endPointer);
+  ivStage.addEventListener("pointercancel", endPointer);
+}
 
 boot();
