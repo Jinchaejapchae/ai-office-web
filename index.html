@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261227j">
+<link rel="stylesheet" href="style.css?v=20261227k">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -172,7 +172,8 @@
     <aside id="workspace-panel" aria-label="시각화 및 파일 워크스페이스">
       <div class="ws-head">
         <div class="ws-segmented" role="tablist" aria-label="워크스페이스 탭">
-          <button type="button" role="tab" id="ws-tab-files" class="ws-seg-btn" aria-selected="true">시각화 · 파일</button>
+          <button type="button" role="tab" id="ws-tab-files" class="ws-seg-btn" aria-selected="true">시각화</button>
+          <button type="button" role="tab" id="ws-tab-list" class="ws-seg-btn" aria-selected="false">파일</button>
           <button type="button" role="tab" id="ws-tab-board" class="ws-seg-btn" aria-selected="false">협업 보드</button>
         </div>
         <button type="button" id="workspace-close-btn" class="pane-close-btn" aria-label="워크스페이스 닫기">
@@ -207,6 +208,15 @@
             <p class="ws-empty-sub">HTML 시각화, SVG, 이미지, 코드 파일 등이 생성되면 바로 미리보고 다운로드할 수 있습니다.</p>
           </div>
         </div>
+      </div>
+
+      <div id="ws-panel-list" role="tabpanel" aria-labelledby="ws-tab-list" class="ws-body" hidden>
+        <div class="ws-list-filters" role="group" aria-label="파일 종류 필터">
+          <button type="button" class="ws-list-filter-btn is-active" data-ws-filter="all">전체</button>
+          <button type="button" class="ws-list-filter-btn" data-ws-filter="uploaded">업로드</button>
+          <button type="button" class="ws-list-filter-btn" data-ws-filter="generated">생성</button>
+        </div>
+        <div id="ws-file-list" class="ws-file-list"></div>
       </div>
 
       <div id="ws-panel-board" role="tabpanel" aria-labelledby="ws-tab-board" class="ws-body" hidden>
@@ -614,6 +624,6 @@
   </div>
 </dialog>
 
-<script src="app.js?v=20261227n"></script>
+<script src="app.js?v=20261227o"></script>
 </body>
 </html>
