@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261227k">
+<link rel="stylesheet" href="style.css?v=20261227l">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -215,6 +215,14 @@
           <button type="button" class="ws-list-filter-btn is-active" data-ws-filter="all">전체</button>
           <button type="button" class="ws-list-filter-btn" data-ws-filter="uploaded">업로드</button>
           <button type="button" class="ws-list-filter-btn" data-ws-filter="generated">생성</button>
+        </div>
+        <div id="ws-list-select-bar" class="ws-list-select-bar" hidden>
+          <label class="ws-select-all-label">
+            <input type="checkbox" id="ws-select-all" class="ws-row-check">
+            <span id="ws-select-all-text">전체 선택</span>
+          </label>
+          <span id="ws-select-count" class="ws-select-count" hidden></span>
+          <button type="button" id="ws-bulk-delete-btn" class="ws-list-btn danger ws-bulk-delete-btn" hidden>선택 삭제</button>
         </div>
         <div id="ws-file-list" class="ws-file-list"></div>
       </div>
@@ -624,6 +632,6 @@
   </div>
 </dialog>
 
-<script src="app.js?v=20261227o"></script>
+<script src="app.js?v=20261227p"></script>
 </body>
 </html>
