@@ -1092,8 +1092,15 @@ async function uploadFilesInner(files) {
 
 $("#attach-btn").addEventListener("click", () => $("#file-input").click());
 $("#file-input").addEventListener("change", (event) => {
+  if (document.activeElement && document.activeElement !== document.body) {
+    try { document.activeElement.blur(); } catch {}
+  }
+  scheduleViewportReset();
   uploadFiles([...event.target.files]);
   event.target.value = "";
+});
+$("#file-input").addEventListener("cancel", () => {
+  scheduleViewportReset();
 });
 
 // 끌어다 놓기
@@ -3492,19 +3499,60 @@ $("#mac-release-dl-btn")?.addEventListener("click", async () => {
   }
 });
 
-// ------------------------------------------------------------------ 모바일 화면 자동 맞춤 (iPhone PWA / 키보드 뷰포트 대응)
-function syncMobileViewportHeight() {
-  const vv = window.visualViewport;
-  const h = vv ? Math.round(vv.height) : window.innerHeight;
-  if (h > 200) {
-    document.documentElement.style.setProperty("--app-vh", `${h}px`);
+// ------------------------------------------------------------------ 모바일 화면 자동 맞춤 (iPhone PWA · 카메라 복귀 · 키보드 하단 고정)
+function isTextInputFocused() {
+  const el = document.activeElement;
+  if (!el) return false;
+  if (el.tagName === "TEXTAREA") return true;
+  if (el.tagName === "INPUT") {
+    const t = (el.type || "text").toLowerCase();
+    return !["file", "checkbox", "radio", "button", "submit", "reset", "range", "color"].includes(t);
   }
+  return Boolean(el.isContentEditable);
 }
+
+function syncMobileViewportHeight() {
+  const rootStyle = document.documentElement.style;
+  const vv = window.visualViewport;
+  const keyboardOpen = isTextInputFocused();
+
+  // 텍스트 입력 중이 아닐 때(예: 아이폰 카메라/사진첩 복귀 직후)는 iOS의 잔여 축소 높이를 무시하고 항상 전체 하단에 고정
+  if (!keyboardOpen) {
+    rootStyle.removeProperty("--app-vh");
+    rootStyle.setProperty("--app-vtop", "0px");
+    if (window.scrollY !== 0 || window.scrollX !== 0) {
+      window.scrollTo(0, 0);
+    }
+    return;
+  }
+
+  const h = vv ? Math.round(vv.height) : window.innerHeight;
+  const top = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+  if (h > 200) {
+    rootStyle.setProperty("--app-vh", `${h}px`);
+  }
+  rootStyle.setProperty("--app-vtop", `${top}px`);
+}
+
+let viewportResetTimers = [];
+function scheduleViewportReset() {
+  viewportResetTimers.forEach((t) => clearTimeout(t));
+  viewportResetTimers = [0, 120, 350, 700].map((ms) => setTimeout(syncMobileViewportHeight, ms));
+}
+
 syncMobileViewportHeight();
 window.addEventListener("resize", syncMobileViewportHeight, { passive: true });
-window.addEventListener("orientationchange", syncMobileViewportHeight, { passive: true });
+window.addEventListener("orientationchange", scheduleViewportReset, { passive: true });
+window.addEventListener("pageshow", scheduleViewportReset, { passive: true });
+window.addEventListener("focus", scheduleViewportReset, { passive: true });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") scheduleViewportReset();
+});
+document.addEventListener("focusin", () => setTimeout(syncMobileViewportHeight, 60));
+document.addEventListener("focusout", scheduleViewportReset);
 if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", syncMobileViewportHeight, { passive: true });
+  window.visualViewport.addEventListener("scroll", syncMobileViewportHeight, { passive: true });
 }
 
 // ------------------------------------------------------------------ 코드 카드 원클릭 복사
