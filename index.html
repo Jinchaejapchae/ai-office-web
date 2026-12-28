@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261227d">
+<link rel="stylesheet" href="style.css?v=20261227e">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -66,7 +66,7 @@
         </div>
         <div class="brand-titles">
           <h1>AI 비서실</h1>
-          <span id="active-session-pill" class="session-subtitle">기본 회의실</span>
+          <span id="active-session-pill" class="session-subtitle" hidden>기본 회의실</span>
         </div>
       </div>
     </div>
@@ -300,15 +300,63 @@
   </form>
 </dialog>
 
-<!-- 회의 설정 시트 -->
-<dialog id="settings-dialog" class="sheet-dialog" closedby="any" aria-labelledby="settings-title">
+<!-- 회의 설정 시트 (데스크톱 호버·클릭 사이드 펼침 + 모바일 드릴다운 자동 전환) -->
+<dialog id="settings-dialog" class="sheet-dialog settings-split-dialog" closedby="any" aria-labelledby="settings-title">
   <div class="sheet-header">
-    <h1 id="settings-title">회의 설정</h1>
+    <div class="settings-head-left">
+      <button type="button" id="settings-back-btn" class="settings-back-btn" hidden>&lsaquo; 설정</button>
+      <h1 id="settings-title">설정</h1>
+    </div>
     <form method="dialog">
       <button type="submit" class="dialog-close" aria-label="설정 닫기">✕</button>
     </form>
   </div>
-  <div class="sheet-body">
+  <div class="sheet-body settings-split-body">
+    <nav id="settings-nav" class="settings-nav" aria-label="설정 항목">
+      <button type="button" class="snav-item is-active" data-snav="chat">
+        <span class="snav-ico" aria-hidden="true">💬</span>
+        <span class="snav-txt"><strong>대화 · 참가 비서</strong><small data-snav-sub="chat">전체 회의 · 4명</small></span>
+        <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
+      </button>
+      <button type="button" class="snav-item" data-snav="skills">
+        <span class="snav-ico" aria-hidden="true">🧩</span>
+        <span class="snav-txt"><strong>스킬 · MCP</strong><small data-snav-sub="skills">GitHub 스킬 설치</small></span>
+        <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
+      </button>
+      <button type="button" class="snav-item" data-snav="exec">
+        <span class="snav-ico" aria-hidden="true">⚡</span>
+        <span class="snav-txt"><strong>실행 권한 · 코드 연동</strong><small data-snav-sub="exec">승인 후 실행</small></span>
+        <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
+      </button>
+      <button type="button" class="snav-item" data-snav="notify">
+        <span class="snav-ico" aria-hidden="true">🔔</span>
+        <span class="snav-txt"><strong>답변 알림</strong><small data-snav-sub="notify">개별 알림</small></span>
+        <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
+      </button>
+      <button type="button" class="snav-item" data-snav="theme">
+        <span class="snav-ico" aria-hidden="true">🎨</span>
+        <span class="snav-txt"><strong>화면 테마</strong><small data-snav-sub="theme">Apple 기본</small></span>
+        <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
+      </button>
+      <button type="button" class="snav-item" data-snav="invite" hidden>
+        <span class="snav-ico" aria-hidden="true">👨‍👩‍👧</span>
+        <span class="snav-txt"><strong>가족 초대 · 맥 앱</strong><small data-snav-sub="invite">초대 · 최신판</small></span>
+        <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
+      </button>
+      <button type="button" class="snav-item" data-snav="connect">
+        <span class="snav-ico" aria-hidden="true">🔌</span>
+        <span class="snav-txt"><strong>비서 연결 · 방 키</strong><small data-snav-sub="connect">로그인 · 키 안내</small></span>
+        <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
+      </button>
+      <button type="button" class="snav-item" data-snav="record">
+        <span class="snav-ico" aria-hidden="true">🗂️</span>
+        <span class="snav-txt"><strong>대화 기록</strong><small data-snav-sub="record">저장 · 요약 · 비우기</small></span>
+        <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
+      </button>
+    </nav>
+
+    <div id="settings-panes" class="settings-panes">
+      <div class="settings-pane is-active" data-settings-pane="chat">
     <section class="setting-group" id="mode-row" aria-labelledby="lbl-mode">
       <h2 class="setting-label" id="lbl-mode">대화 방식</h2>
       <div class="checklist checklist-2col">
@@ -316,7 +364,6 @@
         <label class="check-item"><input type="radio" name="chat-mode" value="one-on-one"><span>1:1 대화</span></label>
       </div>
     </section>
-
     <section class="setting-group" id="one-on-one-row" aria-labelledby="lbl-1on1" hidden>
       <h2 class="setting-label" id="lbl-1on1">1:1 대상 비서</h2>
       <div class="checklist checklist-2col">
@@ -337,7 +384,6 @@
         </div>
       </details>
     </section>
-
     <section class="setting-group" id="participant-row" aria-labelledby="lbl-part">
       <h2 class="setting-label" id="lbl-part">참가 비서</h2>
       <div class="checklist checklist-2col">
@@ -358,7 +404,6 @@
         </div>
       </details>
     </section>
-
     <section class="setting-group" id="discussion-row" aria-labelledby="lbl-discuss">
       <h2 class="setting-label" id="lbl-discuss">토론 방식</h2>
       <div class="checklist checklist-2col">
@@ -366,7 +411,6 @@
         <label class="check-item"><input type="radio" name="discuss-mode" value="round"><span>순서제</span></label>
       </div>
     </section>
-
     <section class="setting-group" id="turn-row" aria-labelledby="lbl-turns" hidden>
       <h2 class="setting-label" id="lbl-turns">진행 중 회의</h2>
       <div class="setting-actions">
@@ -374,16 +418,59 @@
         <button type="button" id="end-btn" hidden>회의 종료</button>
       </div>
     </section>
-
-    <section class="setting-group" id="style-preset-row" aria-labelledby="lbl-style-preset">
-      <h2 class="setting-label" id="lbl-style-preset">화면 테마</h2>
-      <div class="checklist checklist-3col">
-        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="apple" checked><span class="theme-swatch swatch-apple"></span><span>Apple 기본</span></label>
-        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="warm"><span class="theme-swatch swatch-warm"></span><span>Claude 웜</span></label>
-        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="linear"><span class="theme-swatch swatch-linear"></span><span>Linear 정밀</span></label>
       </div>
-    </section>
+      <div class="settings-pane" data-settings-pane="skills">
+        <section class="setting-group" id="skills-store-section" aria-labelledby="lbl-skills-store">
+          <div class="connect-head">
+            <h2 class="setting-label" id="lbl-skills-store">GitHub 스킬 직접 설치</h2>
+            <span id="skills-active-chip" class="agent-status-chip is-on" hidden></span>
+          </div>
+          <div class="invite-row">
+            <input type="text" id="skill-gh-input" class="invite-input" placeholder="owner/repo 또는 GitHub SKILL.md 주소" autocomplete="off">
+            <button type="button" id="skill-gh-install-btn" class="cb-insert-btn">설치</button>
+          </div>
+          <p id="skills-hint" class="cb-settings-hint">설치한 스킬은 이 방의 뮤즈 · Claude · Gemini · Antigravity가 대화에서 바로 가져다 씁니다.</p>
 
+          <div id="skills-installed-wrap" hidden>
+            <h3 class="setting-label" style="margin-top:12px">설치된 스킬 · MCP</h3>
+            <div id="skills-installed-list" class="skills-list"></div>
+          </div>
+
+          <div class="skills-cat-head">
+            <h3 class="setting-label" style="margin:0">추천 GitHub 스킬 · MCP</h3>
+            <div class="skills-filter-group" role="tablist" aria-label="스킬 필터">
+              <button type="button" class="skills-filter-btn is-active" data-skill-filter="all">전체</button>
+              <button type="button" class="skills-filter-btn" data-skill-filter="skill">스킬</button>
+              <button type="button" class="skills-filter-btn" data-skill-filter="mcp">MCP</button>
+            </div>
+          </div>
+          <div id="skills-catalog-list" class="skills-list"></div>
+        </section>
+      </div>
+      <div class="settings-pane" data-settings-pane="exec">
+    <section class="setting-group" id="local-exec-settings" aria-labelledby="lbl-local-exec">
+      <h2 class="setting-label" id="lbl-local-exec">로컬 실행 권한 (영상·파일 편집)</h2>
+      <div class="checklist checklist-3col">
+        <label class="check-item"><input type="radio" name="local-exec-mode" value="off"><span>대화 전용</span></label>
+        <label class="check-item"><input type="radio" name="local-exec-mode" value="approve" checked><span>승인 후 실행</span></label>
+        <label class="check-item"><input type="radio" name="local-exec-mode" value="allow"><span>바로 허용</span></label>
+      </div>
+      <p id="local-exec-hint" class="cb-settings-hint">영상·파일 편집 요청 시 승인 버튼을 눌러 바로 실행합니다 (결제·메일·키는 항상 차단).</p>
+    </section>
+    <section class="setting-group" id="code-bridge-settings" aria-labelledby="lbl-code-bridge">
+      <h2 class="setting-label" id="lbl-code-bridge">로컬 코드 연동 (모든 비서 공통)</h2>
+      <div class="checklist checklist-2col">
+        <label class="check-item"><input type="radio" name="cb-mode" value="read" checked><span>승인 후 작업</span></label>
+        <label class="check-item"><input type="radio" name="cb-mode" value="work"><span>[작업] 즉시</span></label>
+      </div>
+      <div class="cb-settings-row">
+        <select id="cb-repo-select" class="cb-select" aria-label="연결할 저장소 선택"></select>
+        <button type="button" id="cb-insert-btn" class="cb-insert-btn">입력창에 넣기</button>
+      </div>
+      <p class="cb-settings-hint">어느 비서와 대화하든 적용됩니다. 기본은 <strong>승인 후 작업</strong>이며 필요할 때 먼저 승인을 요청합니다.</p>
+    </section>
+      </div>
+      <div class="settings-pane" data-settings-pane="notify">
     <section class="setting-group" id="notify-settings" aria-labelledby="lbl-notify">
       <h2 class="setting-label" id="lbl-notify">답변 알림 (폰 · 브라우저)</h2>
       <div class="checklist checklist-3col">
@@ -397,17 +484,18 @@
       </div>
       <p id="notify-status-hint" class="cb-settings-hint"></p>
     </section>
-
-    <section class="setting-group" id="local-exec-settings" aria-labelledby="lbl-local-exec">
-      <h2 class="setting-label" id="lbl-local-exec">로컬 실행 권한 (영상·파일 편집)</h2>
-      <div class="checklist checklist-3col">
-        <label class="check-item"><input type="radio" name="local-exec-mode" value="off"><span>대화 전용</span></label>
-        <label class="check-item"><input type="radio" name="local-exec-mode" value="approve" checked><span>승인 후 실행</span></label>
-        <label class="check-item"><input type="radio" name="local-exec-mode" value="allow"><span>바로 허용</span></label>
       </div>
-      <p id="local-exec-hint" class="cb-settings-hint">영상·파일 편집 요청 시 승인 버튼을 눌러 바로 실행합니다 (결제·메일·키는 항상 차단).</p>
+      <div class="settings-pane" data-settings-pane="theme">
+    <section class="setting-group" id="style-preset-row" aria-labelledby="lbl-style-preset">
+      <h2 class="setting-label" id="lbl-style-preset">화면 테마</h2>
+      <div class="checklist checklist-3col">
+        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="apple" checked><span class="theme-swatch swatch-apple"></span><span>Apple 기본</span></label>
+        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="warm"><span class="theme-swatch swatch-warm"></span><span>Claude 웜</span></label>
+        <label class="check-item theme-opt"><input type="radio" name="style-preset" value="linear"><span class="theme-swatch swatch-linear"></span><span>Linear 정밀</span></label>
+      </div>
     </section>
-
+      </div>
+      <div class="settings-pane" data-settings-pane="invite">
     <section class="setting-group" id="family-invite-section" aria-labelledby="lbl-family-invite" hidden>
       <div class="connect-head">
         <h2 class="setting-label" id="lbl-family-invite">가족 · 지인 원클릭 초대 (관리자)</h2>
@@ -426,7 +514,6 @@
       </div>
       <div id="invite-rooms-list" class="invite-list" aria-live="polite"></div>
     </section>
-
     <section class="setting-group" id="mac-release-section" aria-labelledby="lbl-mac-release" hidden>
       <div class="connect-head">
         <h2 class="setting-label" id="lbl-mac-release">맥 네이티브 앱 최신판</h2>
@@ -437,7 +524,8 @@
         <button type="button" id="mac-release-dl-btn" class="cb-insert-btn">맥 앱 최신판 받기 (.zip)</button>
       </div>
     </section>
-
+      </div>
+      <div class="settings-pane" data-settings-pane="connect">
     <section class="setting-group" id="agent-connect-section" aria-labelledby="lbl-agent-connect">
       <div class="connect-head">
         <h2 class="setting-label" id="lbl-agent-connect">비서 로그인 · 연결 설정</h2>
@@ -477,20 +565,6 @@
         <span id="connect-hint" class="cb-settings-hint"></span>
       </div>
     </section>
-
-    <section class="setting-group" id="code-bridge-settings" aria-labelledby="lbl-code-bridge">
-      <h2 class="setting-label" id="lbl-code-bridge">로컬 코드 연동 (모든 비서 공통)</h2>
-      <div class="checklist checklist-2col">
-        <label class="check-item"><input type="radio" name="cb-mode" value="read" checked><span>승인 후 작업</span></label>
-        <label class="check-item"><input type="radio" name="cb-mode" value="work"><span>[작업] 즉시</span></label>
-      </div>
-      <div class="cb-settings-row">
-        <select id="cb-repo-select" class="cb-select" aria-label="연결할 저장소 선택"></select>
-        <button type="button" id="cb-insert-btn" class="cb-insert-btn">입력창에 넣기</button>
-      </div>
-      <p class="cb-settings-hint">어느 비서와 대화하든 적용됩니다. 기본은 <strong>승인 후 작업</strong>이며 필요할 때 먼저 승인을 요청합니다.</p>
-    </section>
-
     <section class="setting-group" id="role-key-row" aria-labelledby="lbl-role-key">
       <h2 class="setting-label" id="lbl-role-key">방 키 안내</h2>
       <ul class="role-key-guide">
@@ -500,7 +574,8 @@
         <li>키가 새면 재발급하세요. 기존 키 연결은 즉시 끊깁니다.</li>
       </ul>
     </section>
-
+      </div>
+      <div class="settings-pane" data-settings-pane="record">
     <section class="setting-group" id="record-row" aria-labelledby="lbl-record">
       <h2 class="setting-label" id="lbl-record">대화 기록</h2>
       <div class="setting-actions">
@@ -509,12 +584,14 @@
         <button type="button" id="clear-btn" class="tool danger">화면 비우기</button>
       </div>
     </section>
+      </div>
+    </div>
   </div>
   <form method="dialog" class="sheet-footer">
     <button type="submit" class="dialog-done" autofocus>완료</button>
   </form>
 </dialog>
 
-<script src="app.js?v=20261227h"></script>
+<script src="app.js?v=20261227i"></script>
 </body>
 </html>
