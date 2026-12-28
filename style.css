@@ -3579,4 +3579,47 @@ html, body {
   background: rgba(229, 72, 77, 0.16);
   border-color: #e5484d;
 }
+.ws-list-select-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  flex-wrap: wrap;
+}
+.ws-list-select-bar[hidden] {
+  display: none;
+}
+.ws-select-all-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+.ws-select-count {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.ws-bulk-delete-btn {
+  margin-left: auto;
+}
+.ws-row-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ws-list-row.is-selected {
+  border-color: var(--accent-border, var(--accent));
+  background: var(--accent-soft);
+}
+
 

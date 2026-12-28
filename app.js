@@ -33,6 +33,9 @@ let selectedArtifactId = null;
 const dismissedArtifactIds = new Set();
 const serverDeletedArtifactIds = new Set();
 let wsFileListFilter = "all";
+const selectedFileIds = new Set();
+let lastVisibleFileRows = [];
+let bulkDeletingFiles = false;
 let lastRenderedArtifactsKey = "";
 let lastRenderedPreviewKey = "";
 
@@ -2275,40 +2278,143 @@ $$(".ws-list-filter-btn").forEach((btn) => {
   });
 });
 
-async function permanentlyDeleteWorkspaceArtifact(art) {
-  if (!art) return;
-  const isUploaded = !!art.url;
-  const msg = isUploaded
-    ? `'${art.name}'을(를) 서버와 대화 첨부에서 완전히 삭제할까요? (되돌릴 수 없습니다)`
-    : `'${art.name}'을(를) 이 방의 파일 목록에서 영구 삭제할까요?`;
+function syncWorkspaceSelectBar() {
+  const bar = $("#ws-list-select-bar");
+  const selectAll = $("#ws-select-all");
+  const selectAllText = $("#ws-select-all-text");
+  const countEl = $("#ws-select-count");
+  const bulkBtn = $("#ws-bulk-delete-btn");
+  if (!bar) return;
+
+  const total = lastVisibleFileRows.length;
+  bar.hidden = total === 0;
+  if (total === 0) return;
+
+  let selectedCount = 0;
+  for (const art of lastVisibleFileRows) {
+    if (selectedFileIds.has(art.id)) selectedCount++;
+  }
+  const allSelected = selectedCount === total;
+
+  if (selectAll) {
+    selectAll.checked = allSelected;
+    selectAll.indeterminate = selectedCount > 0 && !allSelected;
+    selectAll.disabled = bulkDeletingFiles;
+  }
+  if (selectAllText) {
+    selectAllText.textContent = allSelected ? "전체 해제" : "전체 선택";
+  }
+  if (countEl) {
+    countEl.hidden = selectedCount === 0;
+    countEl.textContent = selectedCount > 0 ? `${selectedCount}개 선택됨` : "";
+  }
+  if (bulkBtn) {
+    bulkBtn.hidden = selectedCount === 0;
+    bulkBtn.disabled = bulkDeletingFiles;
+    bulkBtn.textContent = bulkDeletingFiles
+      ? "삭제 중..."
+      : `선택 ${selectedCount}개 완전 삭제`;
+  }
+}
+
+$("#ws-select-all")?.addEventListener("change", (ev) => {
+  if (bulkDeletingFiles) return;
+  const checked = !!ev.target.checked;
+  for (const art of lastVisibleFileRows) {
+    if (checked) selectedFileIds.add(art.id);
+    else selectedFileIds.delete(art.id);
+  }
+  $$("#ws-file-list .ws-row-check").forEach((el) => {
+    el.checked = checked;
+    el.closest(".ws-list-row")?.classList.toggle("is-selected", checked);
+  });
+  syncWorkspaceSelectBar();
+});
+
+$("#ws-bulk-delete-btn")?.addEventListener("click", () => {
+  if (bulkDeletingFiles) return;
+  const targets = lastVisibleFileRows.filter((art) => selectedFileIds.has(art.id));
+  if (!targets.length) return;
+  permanentlyDeleteWorkspaceArtifacts(targets);
+});
+
+async function permanentlyDeleteWorkspaceArtifacts(targets) {
+  if (!targets || !targets.length || bulkDeletingFiles) return;
+  const msg = targets.length === 1
+    ? (targets[0].url
+      ? `'${targets[0].name}'을(를) 서버와 대화 첨부에서 완전히 삭제할까요? (되돌릴 수 없습니다)`
+      : `'${targets[0].name}'을(를) 이 방의 파일 목록에서 영구 삭제할까요?`)
+    : `선택한 ${targets.length}개 파일을 완전히 삭제할까요?\n업로드 파일은 서버와 대화 첨부에서 영구 삭제되며, 생성 파일은 모든 기기의 파일 목록에서 영구 제거됩니다.`;
   if (!window.confirm(msg)) return;
+
+  bulkDeletingFiles = true;
+  syncWorkspaceSelectBar();
+  $$("#ws-file-list .ws-row-check, #ws-file-list .ws-list-btn.danger").forEach((el) => {
+    el.disabled = true;
+  });
+
+  let succeeded = 0;
+  let lastErr = null;
   try {
-    if (isUploaded) {
-      const m = String(art.url).match(/\/api\/chat\/attachment\/([^/?#]+)/);
-      const attId = m ? m[1] : "";
-      if (!attId) throw new Error("첨부 ID를 확인할 수 없습니다.");
-      await api(`/api/chat/attachment/${encodeURIComponent(attId)}`, { method: "DELETE" });
-    } else {
-      await api("/api/chat/artifact/delete", {
-        method: "POST",
-        body: JSON.stringify({ artifact_id: art.id }),
-      });
+    for (const art of targets) {
+      try {
+        if (art.url) {
+          const m = String(art.url).match(/\/api\/chat\/attachment\/([^/?#]+)/);
+          const attId = m ? m[1] : "";
+          if (!attId) throw new Error("첨부 ID를 확인할 수 없습니다.");
+          await api(`/api/chat/attachment/${encodeURIComponent(attId)}`, { method: "DELETE" });
+        } else {
+          await api("/api/chat/artifact/delete", {
+            method: "POST",
+            body: JSON.stringify({ artifact_id: art.id }),
+          });
+        }
+        serverDeletedArtifactIds.add(art.id);
+        selectedFileIds.delete(art.id);
+        if (selectedArtifactId === art.id) selectedArtifactId = null;
+        succeeded++;
+      } catch (err) {
+        lastErr = err;
+      }
     }
-    serverDeletedArtifactIds.add(art.id);
-    if (selectedArtifactId === art.id) selectedArtifactId = null;
+  } finally {
+    bulkDeletingFiles = false;
+  }
+
+  if (succeeded > 0) {
     lastRenderedArtifactsKey = "";
     lastRenderedPreviewKey = "";
     lastFeedEtag = "";
-    showToast(`'${art.name}'을(를) 완전히 삭제했습니다.`);
+    if (targets.length === 1) {
+      showToast(`'${targets[0].name}'을(를) 완전히 삭제했습니다.`);
+    } else if (!lastErr) {
+      showToast(`선택한 파일 ${succeeded}개를 완전히 삭제했습니다.`);
+    } else {
+      showToast(`${succeeded}개 삭제 완료 (일부 실패: ${lastErr.message || lastErr})`);
+    }
     await refreshFeed();
-  } catch (err) {
-    setStatus(`파일 삭제 실패: ${err.message || err}`);
+  } else {
+    syncWorkspaceSelectBar();
+    $$("#ws-file-list .ws-row-check, #ws-file-list .ws-list-btn.danger").forEach((el) => {
+      el.disabled = false;
+    });
+    if (lastErr) setStatus(`파일 삭제 실패: ${lastErr.message || lastErr}`);
   }
+}
+
+async function permanentlyDeleteWorkspaceArtifact(art) {
+  if (!art) return;
+  await permanentlyDeleteWorkspaceArtifacts([art]);
 }
 
 function renderWorkspaceFileList(visibleNewestFirst, hiddenCount) {
   const host = $("#ws-file-list");
   if (!host) return;
+  const validIds = new Set(visibleNewestFirst.map((a) => a.id));
+  for (const id of [...selectedFileIds]) {
+    if (!validIds.has(id)) selectedFileIds.delete(id);
+  }
+
   const uploadedCount = visibleNewestFirst.filter((a) => !!a.url).length;
   const generatedCount = visibleNewestFirst.length - uploadedCount;
   $$(".ws-list-filter-btn").forEach((btn) => {
@@ -2323,9 +2429,11 @@ function renderWorkspaceFileList(visibleNewestFirst, hiddenCount) {
     if (wsFileListFilter === "generated") return !a.url;
     return true;
   });
+  lastVisibleFileRows = rows;
 
   host.innerHTML = "";
   if (!rows.length) {
+    syncWorkspaceSelectBar();
     const empty = document.createElement("div");
     empty.className = "ws-empty";
     const p1 = document.createElement("p");
@@ -2355,8 +2463,23 @@ function renderWorkspaceFileList(visibleNewestFirst, hiddenCount) {
 
   for (const art of rows) {
     const isUploaded = !!art.url;
+    const isChecked = selectedFileIds.has(art.id);
     const row = document.createElement("div");
-    row.className = "ws-list-row";
+    row.className = "ws-list-row" + (isChecked ? " is-selected" : "");
+
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.className = "ws-row-check";
+    chk.dataset.artId = art.id;
+    chk.checked = isChecked;
+    chk.disabled = bulkDeletingFiles;
+    chk.setAttribute("aria-label", `${art.name} 선택`);
+    chk.addEventListener("change", () => {
+      if (chk.checked) selectedFileIds.add(art.id);
+      else selectedFileIds.delete(art.id);
+      row.classList.toggle("is-selected", chk.checked);
+      syncWorkspaceSelectBar();
+    });
 
     const icon = document.createElement("span");
     icon.className = "ws-list-icon " + (isUploaded ? "is-uploaded" : "is-generated");
@@ -2404,12 +2527,14 @@ function renderWorkspaceFileList(visibleNewestFirst, hiddenCount) {
     delBtn.className = "ws-list-btn danger";
     delBtn.textContent = "삭제";
     delBtn.title = "서버와 목록에서 완전 삭제";
+    delBtn.disabled = bulkDeletingFiles;
     delBtn.addEventListener("click", () => permanentlyDeleteWorkspaceArtifact(art));
 
     acts.append(viewBtn, dlBtn, delBtn);
-    row.append(icon, info, acts);
+    row.append(chk, icon, info, acts);
     host.appendChild(row);
   }
+  syncWorkspaceSelectBar();
 }
 
 const CODE_EXT_MAP = {
