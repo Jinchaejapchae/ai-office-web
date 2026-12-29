@@ -47,6 +47,7 @@ const API_TIMEOUT_MS = 30000;   // Render 무료 서버가 깨어나는 시간�
 async function api(path, options = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), options.timeout || API_TIMEOUT_MS);
+  const token = sessionToken;
   let resp;
   try {
     resp = await fetch(CONFIG.RELAY_URL + path, {
@@ -54,7 +55,7 @@ async function api(path, options = {}) {
       signal: ctrl.signal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${sessionToken}`,
+        Authorization: `Bearer ${token}`,
         ...(options.headers || {}),
       },
     });
@@ -63,7 +64,10 @@ async function api(path, options = {}) {
   } finally {
     clearTimeout(timer);
   }
-  if (resp.status === 401) { logout(); throw new Error("세션 만료"); }
+  if (resp.status === 401) {
+    sessionExpired(token);
+    throw new Error("세션 만료");
+  }
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));
     throw new Error(data.detail || `요청 실패 (${resp.status})`);
@@ -83,6 +87,11 @@ function showRoom(email) {
 }
 
 let lastLoginEmail = "";
+
+// 서버가 이 토큰을 거절했다. 로그아웃 전에 보낸 요청의 답이 늦게 와서 새 로그인까지 끊지 않게 한다.
+function sessionExpired(token) {
+  if (token === sessionToken) logout();
+}
 
 function logout() {
   lastLoginEmail = sessionStorage.getItem("ai-office-email") || lastLoginEmail;
@@ -132,7 +141,9 @@ async function onGoogleCredential(response) {
       location.reload(); // 다른 계정이면 화면에 남은 앞사람의 세션 목록·결론·파일까지 모두 버린다
       return;
     }
+    $("#login-error").textContent = "";
     showRoom(data.email);
+    if (notifyMode !== "off") syncPushSubscription(false); // 로그아웃할 때 끊은 알림을 다시 잇는다
   } catch (err) {
     $("#login-error").textContent = err.message;
   }
@@ -181,10 +192,51 @@ function initGoogleLogin(prompt = false) {
   if (prompt && !sessionToken) google.accounts.id.prompt(); // 앱을 켤 때만. 로그아웃 직후에는 묻지 않는다
 }
 
+let deviceSignOut = Promise.resolve();
+// 알림 등록은 브라우저에 하나뿐이라, 한 탭에서 로그아웃하면 이 브라우저의 다른 탭도 로그아웃한다
+const signOutChannel = "BroadcastChannel" in window ? new BroadcastChannel("ai-office-signout") : null;
+
 $("#logout").addEventListener("click", () => {
   window.google?.accounts?.id?.disableAutoSelect();
+  const token = sessionToken;
+  signOutChannel?.postMessage("signout");
   logout();
+  deviceSignOut = endServerSession(token, { dropPush: true });
 });
+
+signOutChannel?.addEventListener("message", () => {
+  const token = sessionToken;
+  if (!token) return;
+  logout();
+  endServerSession(token, { dropPush: false }); // 알림은 누른 탭이 끊는다
+});
+
+// 이 기기의 토큰을 서버에서 막고 알림 등록을 지운다. 같은 계정의 다른 기기는 그대로다.
+async function endServerSession(token, { dropPush }) {
+  pushSubscribed = false;
+  let sub = null;
+  if (dropPush) {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      sub = await reg?.pushManager?.getSubscription();
+    } catch { /* 알림을 못 쓰는 브라우저 */ }
+  }
+  const [server] = await Promise.allSettled([
+    token ? fetch(CONFIG.RELAY_URL + "/api/auth/logout", {
+      method: "POST",
+      keepalive: true, // 로그아웃하자마자 창을 닫아도 요청은 간다
+      signal: AbortSignal.timeout?.(8000),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ push_endpoint: sub?.endpoint || "" }),
+    }) : null,
+    sub?.unsubscribe(),
+  ]);
+  // 401은 이미 막힌 토큰이라 괜찮다
+  const failed = server.status === "rejected" || (server.value && !server.value.ok && server.value.status !== 401);
+  if (failed && !sessionToken) {
+    $("#login-error").textContent = "이 기기에서는 로그아웃했지만 서버에 알리지 못했어요. 이전 로그인은 늦어도 24시간 안에 만료됩니다.";
+  }
+}
 
 // ------------------------------------------------------------------ 설정 메뉴 (체크리스트 다이얼로그)
 
@@ -539,8 +591,9 @@ async function loadOlderMessages() {
       `&before_seq=${encodeURIComponent(feedOldestSeq)}` +
       `&limit=${FEED_PAGE_SIZE}&compact_html=1` +
       (showArchivedSessions ? "&include_archived=1" : "");
-    const resp = await fetch(url, { headers: { Authorization: `Bearer ${sessionToken}` } });
-    if (resp.status === 401) { logout(); return; }
+    const token = sessionToken;
+    const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (resp.status === 401) { sessionExpired(token); return; }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     if (epoch !== feedEpoch) return;
@@ -1198,17 +1251,18 @@ async function startWebSSE() {
   if (!sessionToken || document.hidden || sseAbortCtrl) return;
   const ctrl = new AbortController();
   sseAbortCtrl = ctrl;
+  const token = sessionToken;
   let retryMs = 3000;
   try {
     const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/events", {
       method: "GET",
       headers: {
-        Authorization: `Bearer ${sessionToken}`,
+        Authorization: `Bearer ${token}`,
         Accept: "text/event-stream",
       },
       signal: ctrl.signal,
     });
-    if (resp.status === 401) { logout(); return; }
+    if (resp.status === 401) { sessionExpired(token); return; }
     if (!resp.ok || !resp.body) {
       if (resp.status === 404) retryMs = 30000;
       throw new Error(`SSE ${resp.status}`);
@@ -1262,6 +1316,7 @@ async function loadFeed() {
     }
     const headers = { Authorization: `Bearer ${sessionToken}` };
     if (lastFeedEtag) headers["If-None-Match"] = lastFeedEtag;
+    const token = sessionToken;
     const useDelta = feedHydrated && feedNewestSeq != null;
     const qs = new URLSearchParams({
       session_id: currentSessionId,
@@ -1278,7 +1333,7 @@ async function loadFeed() {
       CONFIG.RELAY_URL + `/api/chat/feed?${qs.toString()}`,
       { headers, signal: ctrl.signal }
     );
-    if (resp.status === 401) { logout(); return; }
+    if (resp.status === 401) { sessionExpired(token); return; }
     if (resp.status === 304) {
       if (pollFailures > 0) { pollFailures = 0; setStatus(""); }
       return;
@@ -1519,14 +1574,15 @@ async function uploadFilesInner(files) {
     }
     setStatus(`업로드 중… ${file.name}`);
     try {
+      const token = sessionToken;
       const form = new FormData();
       form.append("file", file);
       const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/upload", {
         method: "POST",
-        headers: { Authorization: `Bearer ${sessionToken}` },
+        headers: { Authorization: `Bearer ${token}` },
         body: form,
       });
-      if (resp.status === 401) { logout(); return; }
+      if (resp.status === 401) { sessionExpired(token); return; }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.detail || `업로드 실패 (${resp.status})`);
       pendingAttachments.push(data.attachment);
@@ -4159,6 +4215,7 @@ async function showLocalWebNotification(title, body, tag) {
 }
 
 async function syncPushSubscription(requestPrompt = false) {
+  await deviceSignOut; // 로그아웃 직후 다시 로그인해도 해제가 등록을 지우지 않게 차례를 지킨다
   if (!("Notification" in window)) {
     updateNotifyUI();
     return;
@@ -4311,7 +4368,7 @@ $$('input[name="local-exec-mode"]').forEach((el) => {
 
 ensureServiceWorker().then(() => {
   updateNotifyUI();
-  if ("Notification" in window && Notification.permission === "granted" && notifyMode !== "off") {
+  if (sessionToken && "Notification" in window && Notification.permission === "granted" && notifyMode !== "off") {
     syncPushSubscription(false);
   }
 });
