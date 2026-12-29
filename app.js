@@ -160,16 +160,16 @@ function boot() {
   });
   updateSettingsBadge();
   if (sessionToken) { showRoom(""); return; }
-  initGoogleLogin();
+  initGoogleLogin(IN_APP);
 }
 
 // 윈도우 앱과 안드로이드 앱은 시작 주소에 ?app=windows / ?app=android 를 붙여서 연다
 const IN_APP = ["windows", "android"].includes(new URLSearchParams(location.search).get("app"));
 let googleLoginReady = false;
 
-function initGoogleLogin() {
+function initGoogleLogin(prompt = false) {
   if (googleLoginReady) return;
-  if (!window.google?.accounts?.id) { setTimeout(initGoogleLogin, 300); return; }
+  if (!window.google?.accounts?.id) { setTimeout(() => initGoogleLogin(prompt), 300); return; }
   googleLoginReady = true;
   google.accounts.id.initialize({
     client_id: CONFIG.GOOGLE_CLIENT_ID,
@@ -178,7 +178,7 @@ function initGoogleLogin() {
   });
   google.accounts.id.renderButton($("#google-btn"),
     { theme: "outline", size: "large", text: "signin_with" });
-  if (IN_APP && !sessionToken) google.accounts.id.prompt();
+  if (prompt && !sessionToken) google.accounts.id.prompt(); // 앱을 켤 때만. 로그아웃 직후에는 묻지 않는다
 }
 
 $("#logout").addEventListener("click", () => {

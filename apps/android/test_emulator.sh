@@ -22,7 +22,7 @@ open_app() {
   adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$PKG/com.google.androidbrowserhelper.trusted.LauncherActivity"
 }
 wait_text() {
-  for _ in $(seq 1 15); do ui > "$SHOTS/ui.xml"; grep -q "$1" "$SHOTS/ui.xml" && return 0; sleep 3; done
+  for _ in $(seq 1 15); do ui > "$SHOTS/ui.xml"; grep -q "$1" "$SHOTS/ui.xml" && ! grep -q nexuslauncher "$SHOTS/ui.xml" && return 0; sleep 3; done
   return 1
 }
 
