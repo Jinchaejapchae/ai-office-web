@@ -47,6 +47,7 @@ const API_TIMEOUT_MS = 30000;   // Render 무료 서버가 깨어나는 시간�
 async function api(path, options = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), options.timeout || API_TIMEOUT_MS);
+  const token = sessionToken;
   let resp;
   try {
     resp = await fetch(CONFIG.RELAY_URL + path, {
@@ -54,7 +55,7 @@ async function api(path, options = {}) {
       signal: ctrl.signal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${sessionToken}`,
+        Authorization: `Bearer ${token}`,
         ...(options.headers || {}),
       },
     });
@@ -63,7 +64,10 @@ async function api(path, options = {}) {
   } finally {
     clearTimeout(timer);
   }
-  if (resp.status === 401) { logout(); throw new Error("세션 만료"); }
+  if (resp.status === 401) {
+    if (token === sessionToken) logout(); // 로그아웃 전에 보낸 요청이 새 로그인까지 끊지 않게 한다
+    throw new Error("세션 만료");
+  }
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));
     throw new Error(data.detail || `요청 실패 (${resp.status})`);
@@ -133,6 +137,7 @@ async function onGoogleCredential(response) {
       return;
     }
     showRoom(data.email);
+    if (notifyMode !== "off") syncPushSubscription(false); // 로그아웃할 때 끊은 알림을 다시 잇는다
   } catch (err) {
     $("#login-error").textContent = err.message;
   }
@@ -183,8 +188,35 @@ function initGoogleLogin(prompt = false) {
 
 $("#logout").addEventListener("click", () => {
   window.google?.accounts?.id?.disableAutoSelect();
+  const token = sessionToken;
   logout();
+  deviceSignOut = endServerSession(token);
 });
+
+let deviceSignOut = Promise.resolve();
+
+// 이 기기의 토큰을 서버에서 막고 알림 등록을 지운다. 같은 계정의 다른 기기는 그대로다.
+async function endServerSession(token) {
+  let sub = null;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    sub = await reg?.pushManager?.getSubscription();
+  } catch { /* 알림을 못 쓰는 브라우저 */ }
+  pushSubscribed = false;
+  const [server] = await Promise.allSettled([
+    token ? fetch(CONFIG.RELAY_URL + "/api/auth/logout", {
+      method: "POST",
+      keepalive: true, // 로그아웃하자마자 창을 닫아도 요청은 간다
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ push_endpoint: sub?.endpoint || "" }),
+    }) : null,
+    sub?.unsubscribe(),
+  ]);
+  const failed = server.status === "rejected" || (server.value && server.value.status >= 500);
+  if (failed && !sessionToken) {
+    $("#login-error").textContent = "이 기기에서는 로그아웃했지만 서버에 알리지 못했어요. 이전 로그인은 늦어도 24시간 안에 만료됩니다.";
+  }
+}
 
 // ------------------------------------------------------------------ 설정 메뉴 (체크리스트 다이얼로그)
 
@@ -4159,6 +4191,7 @@ async function showLocalWebNotification(title, body, tag) {
 }
 
 async function syncPushSubscription(requestPrompt = false) {
+  await deviceSignOut; // 로그아웃 직후 다시 로그인해도 해제가 등록을 지우지 않게 차례를 지킨다
   if (!("Notification" in window)) {
     updateNotifyUI();
     return;
@@ -4311,7 +4344,7 @@ $$('input[name="local-exec-mode"]').forEach((el) => {
 
 ensureServiceWorker().then(() => {
   updateNotifyUI();
-  if ("Notification" in window && Notification.permission === "granted" && notifyMode !== "off") {
+  if (sessionToken && "Notification" in window && Notification.permission === "granted" && notifyMode !== "off") {
     syncPushSubscription(false);
   }
 });
