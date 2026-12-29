@@ -82,7 +82,10 @@ function showRoom(email) {
   refreshFeed();
 }
 
+let lastLoginEmail = "";
+
 function logout() {
+  lastLoginEmail = sessionStorage.getItem("ai-office-email") || lastLoginEmail;
   sessionToken = "";
   sessionStorage.removeItem("ai-office-session");
   sessionStorage.removeItem("ai-office-email");
@@ -124,6 +127,10 @@ async function onGoogleCredential(response) {
     sessionToken = data.session_token;
     sessionStorage.setItem("ai-office-session", sessionToken);
     if (data.email) sessionStorage.setItem("ai-office-email", data.email);
+    if (lastLoginEmail && data.email !== lastLoginEmail) {
+      location.reload(); // 다른 계정이면 화면에 남은 앞사람의 세션 목록·결론·파일까지 모두 버린다
+      return;
+    }
     showRoom(data.email);
   } catch (err) {
     $("#login-error").textContent = err.message;
@@ -504,6 +511,7 @@ async function loadOlderMessages() {
   if (loadingOlderFeed || !feedHasMore || feedOldestSeq == null || !sessionToken) return;
   loadingOlderFeed = true;
   const sid = currentSessionId;
+  const token = sessionToken;
   ensureFeedLoadMoreNode();
   const feed = $("#feed");
   const prevHeight = feed ? feed.scrollHeight : 0;
@@ -519,7 +527,7 @@ async function loadOlderMessages() {
     if (resp.status === 401) { logout(); return; }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
-    if (sid !== currentSessionId) return; // 받는 사이 다른 세션으로 옮겼다
+    if (token !== sessionToken || sid !== currentSessionId) return; // 받는 사이 로그아웃하거나 다른 세션으로 옮겼다
     const older = data.items || [];
     feedHasMore = !!data.has_more;
     if (data.oldest_seq != null) {
@@ -1231,6 +1239,7 @@ async function loadFeed() {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
   const sid = currentSessionId;
+  const token = sessionToken;
   try {
     if (!feedHydrated && !lastItems.length) {
       hydrateFeedFromSnapshot(currentSessionId);
@@ -1264,7 +1273,7 @@ async function loadFeed() {
     }
     const etag = resp.headers.get("ETag") || "";
     const data = await resp.json();
-    if (!sessionToken) return;
+    if (token !== sessionToken) return; // 받는 사이 로그아웃했거나 다른 계정으로 들어왔다
     // 받는 사이 다른 세션으로 옮겼으면 버린다. 옮길 때 부른 새로고침이 이어서 돈다.
     if (sid !== currentSessionId) return;
 
@@ -3205,12 +3214,13 @@ function renderWorkspace(items) {
       const aid = activeArt.htmlArtifactId;
       if (!htmlArtifactInFlight.has(aid) && sessionToken) {
         htmlArtifactInFlight.add(aid);
+        const token = sessionToken;
         fetch(CONFIG.RELAY_URL + `/api/chat/html-artifact/${encodeURIComponent(aid)}`, {
           headers: { Authorization: `Bearer ${sessionToken}` },
         })
           .then((r) => (r.ok ? r.json() : null))
           .then((res) => {
-            if (res && typeof res.content === "string") {
+            if (token === sessionToken && res && typeof res.content === "string") {
               htmlArtifactContentCache.set(aid, res.content);
               artifactItemCache.clear();
               lastRenderedPreviewKey = "";
