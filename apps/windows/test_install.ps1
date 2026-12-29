@@ -15,9 +15,12 @@ $auto = Join-Path ([Environment]::GetFolderPath('Startup')) $name
 if (!(Test-Path $start)) { Fail "no start menu shortcut: $start | $((Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter *.lnk).Name -join ', ')" }
 if (!(Test-Path $desk)) { Fail 'no desktop shortcut' }
 if (Test-Path $auto) { Fail 'autostart must be off by default' }
-$lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($start)
+# WScript.Shell cannot open a shortcut with a Korean file name on an English system
+$copy = Join-Path $env:TEMP 'app.lnk'
+Copy-Item $start $copy -Force
+$lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($copy)
 Write-Host "$($lnk.TargetPath) $($lnk.Arguments)"
-if (!(Test-Path $lnk.TargetPath) -or $lnk.TargetPath -notmatch 'msedge\.exe$') { Fail 'shortcut target' }
+if (!(Test-Path $lnk.TargetPath) -or $lnk.TargetPath -notmatch 'msedge\.exe$') { Fail "shortcut target: $($lnk.TargetPath)" }
 if (!(Test-Path ($lnk.IconLocation -replace ',\d+$', ''))) { Fail 'icon' }
 
 Start-Process $start
