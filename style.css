@@ -3832,5 +3832,61 @@ html, body {
   transform: translateY(1px) scale(0.98);
 }
 
+/* Stage 2: 긴 세션에서도 스크롤/레이아웃 속도 O(1) 고정 + 이전 대화 더 보기 · 보관 세션 */
+.msg {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 110px;
+}
+.feed-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 10px;
+}
+.feed-load-more-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--btn-surface-bg);
+  box-shadow: var(--btn-surface-shadow);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--dur-spring) var(--ease-spring), color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.feed-load-more-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  transform: translateY(-1px);
+  box-shadow: var(--btn-surface-shadow-hover);
+}
+.feed-load-more-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.96);
+}
+.feed-load-more-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.session-archive-row {
+  list-style: none;
+  padding: 6px 4px 2px;
+}
+.session-archive-toggle {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.session-archive-toggle:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+
 
 

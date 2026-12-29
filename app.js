@@ -383,9 +383,126 @@ function showOptimisticBubble(message) {
   scrollFeedToBottomIfPinned(true, true);
 }
 
+const FEED_PAGE_SIZE = 50;
+let feedHasMore = false;
+let feedOldestSeq = null;
+let feedNewestSeq = null;
+let feedLastClearedBeforeSeq = 0;
+let loadingOlderFeed = false;
+let showArchivedSessions = false;
+let archivedSessionsCount = 0;
+let feedLoadMoreNode = null;
+const htmlArtifactContentCache = new Map();
+const htmlArtifactInFlight = new Set();
+
+function feedSnapKey(sid) {
+  return `ai-office-feed-snap-v1:${sid || "default"}`;
+}
+
+function saveFeedSnapshot(sid, data) {
+  try {
+    if (!data || !Array.isArray(data.items)) return;
+    const snap = {
+      items: data.items.slice(-FEED_PAGE_SIZE),
+      sessions: (data.sessions || []).slice(0, 40),
+      archived_sessions_count: data.archived_sessions_count || 0,
+      has_more: !!data.has_more,
+      oldest_seq: data.oldest_seq ?? null,
+      newest_seq: data.newest_seq ?? null,
+      cleared_before_seq: data.cleared_before_seq || 0,
+      agent_status: data.agent_status || {},
+      saved_at: Date.now(),
+    };
+    localStorage.setItem(feedSnapKey(sid), JSON.stringify(snap));
+  } catch {
+    // localStorage quota exceeded — skip silently
+  }
+}
+
+function hydrateFeedFromSnapshot(sid) {
+  try {
+    const raw = localStorage.getItem(feedSnapKey(sid));
+    if (!raw) return false;
+    const snap = JSON.parse(raw);
+    if (!snap || !Array.isArray(snap.items) || !snap.items.length) return false;
+    feedHasMore = !!snap.has_more;
+    feedOldestSeq = snap.oldest_seq ?? null;
+    feedNewestSeq = null; // still do fresh paginated check on boot to catch clears/edits
+    archivedSessionsCount = snap.archived_sessions_count || 0;
+    renderFeed(snap);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ensureFeedLoadMoreNode() {
+  if (!feedLoadMoreNode) {
+    const wrap = document.createElement("div");
+    wrap.className = "feed-load-more-wrap";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "feed-load-more-btn";
+    btn.addEventListener("click", loadOlderMessages);
+    wrap.appendChild(btn);
+    feedLoadMoreNode = wrap;
+  }
+  const btn = feedLoadMoreNode.firstElementChild;
+  if (btn) {
+    btn.disabled = loadingOlderFeed;
+    btn.textContent = loadingOlderFeed ? "이전 대화 불러오는 중…" : "↑ 이전 대화 더 보기";
+  }
+  return feedLoadMoreNode;
+}
+
+async function loadOlderMessages() {
+  if (loadingOlderFeed || !feedHasMore || feedOldestSeq == null || !sessionToken) return;
+  loadingOlderFeed = true;
+  ensureFeedLoadMoreNode();
+  const feed = $("#feed");
+  const prevHeight = feed ? feed.scrollHeight : 0;
+  const prevTop = feed ? feed.scrollTop : 0;
+  try {
+    const url =
+      CONFIG.RELAY_URL +
+      `/api/chat/feed?session_id=${encodeURIComponent(currentSessionId)}` +
+      `&before_seq=${encodeURIComponent(feedOldestSeq)}` +
+      `&limit=${FEED_PAGE_SIZE}&compact_html=1` +
+      (showArchivedSessions ? "&include_archived=1" : "");
+    const resp = await fetch(url, { headers: { Authorization: `Bearer ${sessionToken}` } });
+    if (resp.status === 401) { logout(); return; }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const older = data.items || [];
+    feedHasMore = !!data.has_more;
+    if (data.oldest_seq != null) {
+      feedOldestSeq = feedOldestSeq == null ? data.oldest_seq : Math.min(feedOldestSeq, data.oldest_seq);
+    }
+    if (older.length) {
+      const mergedMap = new Map();
+      for (const it of [...older, ...lastItems]) mergedMap.set(it.id, it);
+      const merged = Array.from(mergedMap.values()).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      const mergedData = { ...data, items: merged, has_more: feedHasMore, oldest_seq: feedOldestSeq };
+      renderFeed(mergedData, { preserveScroll: true });
+      if (feed) {
+        const deltaH = feed.scrollHeight - prevHeight;
+        feed.scrollTop = prevTop + Math.max(0, deltaH);
+      }
+    }
+  } catch (err) {
+    setStatus("이전 대화 로드 실패: " + (err.message || err));
+  } finally {
+    loadingOlderFeed = false;
+    if (feedHasMore) ensureFeedLoadMoreNode();
+  }
+}
+
 function syncFeedNodes(feed, items) {
   const wanted = [];
   const used = new Set();
+  if (feedHasMore) {
+    wanted.push(ensureFeedLoadMoreNode());
+  }
   let lastDayKey = "";
   let addedNewNode = false;
   let newestAgentNode = null;
@@ -694,8 +811,11 @@ function renderAgentStatus(data) {
   renderAgentConnectPanel();
 }
 
-function renderFeed(data) {
+function renderFeed(data, opts = {}) {
   const items = data.items || [];
+  if (typeof data.archived_sessions_count === "number") {
+    archivedSessionsCount = data.archived_sessions_count;
+  }
   renderAgentStatus(data);
   lastItems = items;
   itemsById = new Map(items.map((i) => [i.id, i]));
@@ -734,7 +854,9 @@ function renderFeed(data) {
   } else {
     setStatus("");
   }
-  scrollFeedToBottomIfPinned(false, addedNewNode, newestAgentNode);
+  if (!opts.preserveScroll) {
+    scrollFeedToBottomIfPinned(false, addedNewNode, newestAgentNode);
+  }
 }
 
 // 읽음 처리: 같은 항목을 5초마다 다시 보내지 않고, 실패하면 다음에 다시 보낸다
@@ -1062,10 +1184,25 @@ async function loadFeed() {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
   try {
+    if (!feedHydrated && !lastItems.length) {
+      hydrateFeedFromSnapshot(currentSessionId);
+    }
     const headers = { Authorization: `Bearer ${sessionToken}` };
     if (lastFeedEtag) headers["If-None-Match"] = lastFeedEtag;
+    const useDelta = feedHydrated && feedNewestSeq != null;
+    const qs = new URLSearchParams({
+      session_id: currentSessionId,
+      compact_html: "1",
+    });
+    if (useDelta) {
+      qs.set("after_seq", String(feedNewestSeq));
+    } else {
+      qs.set("limit", String(FEED_PAGE_SIZE));
+    }
+    if (showArchivedSessions) qs.set("include_archived", "1");
+
     const resp = await fetch(
-      CONFIG.RELAY_URL + `/api/chat/feed?session_id=${encodeURIComponent(currentSessionId)}`,
+      CONFIG.RELAY_URL + `/api/chat/feed?${qs.toString()}`,
       { headers, signal: ctrl.signal }
     );
     if (resp.status === 401) { logout(); return; }
@@ -1080,16 +1217,52 @@ async function loadFeed() {
     const etag = resp.headers.get("ETag") || "";
     const data = await resp.json();
     if (!sessionToken) return;
+
+    // If screen was cleared on another device, reset delta cursor and do a clean page fetch
+    const srvCleared = Number(data.cleared_before_seq || 0);
+    if (useDelta && srvCleared > feedLastClearedBeforeSeq) {
+      feedLastClearedBeforeSeq = srvCleared;
+      feedNewestSeq = null;
+      feedOldestSeq = null;
+      feedHasMore = false;
+      lastFeedEtag = "";
+      lastFeedSig = "";
+      return await loadFeed();
+    }
+    feedLastClearedBeforeSeq = srvCleared;
+
     if (etag) lastFeedEtag = etag;
     const wasFailing = pollFailures > 0;
     pollFailures = 0;
-    const sig = etag || JSON.stringify(data);
     if (data && data.local_exec && typeof syncLocalExecUI === "function") {
       syncLocalExecUI(data.local_exec);
     }
+
+    let renderData = data;
+    if (data.delta && useDelta) {
+      const mergedMap = new Map(lastItems.map((it) => [it.id, it]));
+      for (const it of (data.items || [])) mergedMap.set(it.id, it);
+      const merged = Array.from(mergedMap.values()).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      renderData = { ...data, items: merged, has_more: feedHasMore, oldest_seq: feedOldestSeq };
+      if (data.newest_seq != null) {
+        feedNewestSeq = Math.max(feedNewestSeq || 0, data.newest_seq);
+      }
+    } else {
+      feedHasMore = !!data.has_more;
+      feedOldestSeq = data.oldest_seq ?? null;
+      feedNewestSeq = data.newest_seq ?? null;
+    }
+
+    const sig = etag || JSON.stringify(renderData.items);
     if (sig !== lastFeedSig || wasFailing) {
       lastFeedSig = sig;
-      renderFeed(data);
+      renderFeed(renderData);
+      saveFeedSnapshot(currentSessionId, {
+        ...renderData,
+        has_more: feedHasMore,
+        oldest_seq: feedOldestSeq,
+        newest_seq: feedNewestSeq,
+      });
     }
     ackItems(data.items || []);
   } catch (err) {
@@ -2042,12 +2215,17 @@ function selectSession(sid) {
   currentSessionId = sid || "default";
   localStorage.setItem("ai-office-session-id", currentSessionId);
   feedHydrated = false;
+  feedHasMore = false;
+  feedOldestSeq = null;
+  feedNewestSeq = null;
+  lastItems = [];
   clearOptimisticBubble();
   selectedArtifactId = null;
   lastRenderedArtifactsKey = "";
   lastRenderedPreviewKey = "";
   lastFeedSig = "";
   lastFeedEtag = "";
+  hydrateFeedFromSnapshot(currentSessionId);
   if (!isDesktopViewport()) {
     sessionsOpen = false;
     syncPaneVisibility();
@@ -2172,6 +2350,24 @@ function renderSessions(sessions) {
 
     li.append(selBtn, actions);
     list.appendChild(li);
+  }
+  if (archivedSessionsCount > 0 || showArchivedSessions) {
+    const archLi = document.createElement("li");
+    archLi.className = "session-archive-row";
+    const archBtn = document.createElement("button");
+    archBtn.type = "button";
+    archBtn.className = "session-archive-toggle";
+    archBtn.textContent = showArchivedSessions
+      ? "보관된 세션 숨기기"
+      : `📦 보관된 세션 ${archivedSessionsCount}개 보기`;
+    archBtn.addEventListener("click", () => {
+      showArchivedSessions = !showArchivedSessions;
+      lastFeedEtag = "";
+      lastFeedSig = "";
+      refreshFeed();
+    });
+    archLi.appendChild(archBtn);
+    list.appendChild(archLi);
   }
 }
 
@@ -2793,9 +2989,14 @@ function extractArtifactsForItem(item) {
       const safeAuthor = (item.source || "agent").toLowerCase();
       const titleName = (!block.name && ext === "html") ? extractHtmlTitleFilename(code) : "";
       const filename = block.name || titleName || `${safeAuthor}-file-${blockIdx}.${ext}`;
+      const offloadMatch = code.match(/<!--\s*ai-office-html-artifact:(ha_[0-9a-f]{16,32})\s*-->/i);
+      const htmlArtifactId = offloadMatch ? offloadMatch[1] : null;
+      const resolvedContent = htmlArtifactId
+        ? (htmlArtifactContentCache.get(htmlArtifactId) || null)
+        : code;
       out.push({
         id, name: filename, source: item.source || "web",
-        author, kind, ext, url: null, content: code, ts,
+        author, kind, ext, url: null, content: resolvedContent, htmlArtifactId, ts,
       });
     }
   }
@@ -2946,11 +3147,33 @@ function renderWorkspace(items) {
 
   preview.innerHTML = "";
   if (activeArt.kind === "html") {
-    const iframe = document.createElement("iframe");
-    iframe.className = "ws-preview-iframe";
-    iframe.setAttribute("sandbox", "allow-scripts");
-    iframe.srcdoc = injectKaTeXIntoHTML(activeArt.content);
-    preview.appendChild(iframe);
+    if (activeArt.htmlArtifactId && !activeArt.content) {
+      preview.innerHTML = '<div class="ws-empty"><p class="ws-empty-title">시각화 불러오는 중…</p></div>';
+      const aid = activeArt.htmlArtifactId;
+      if (!htmlArtifactInFlight.has(aid) && sessionToken) {
+        htmlArtifactInFlight.add(aid);
+        fetch(CONFIG.RELAY_URL + `/api/chat/html-artifact/${encodeURIComponent(aid)}`, {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((res) => {
+            if (res && typeof res.content === "string") {
+              htmlArtifactContentCache.set(aid, res.content);
+              artifactItemCache.clear();
+              lastRenderedPreviewKey = "";
+              renderWorkspace(lastItems);
+            }
+          })
+          .catch(() => {})
+          .finally(() => htmlArtifactInFlight.delete(aid));
+      }
+    } else {
+      const iframe = document.createElement("iframe");
+      iframe.className = "ws-preview-iframe";
+      iframe.setAttribute("sandbox", "allow-scripts");
+      iframe.srcdoc = injectKaTeXIntoHTML(activeArt.content || "");
+      preview.appendChild(iframe);
+    }
   } else if (activeArt.kind === "svg") {
     const iframe = document.createElement("iframe");
     iframe.className = "ws-preview-iframe";
