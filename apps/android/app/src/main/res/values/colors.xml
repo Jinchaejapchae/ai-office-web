@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bar_light">#F5F5F7</color>
+    <color name="bar_dark">#1C1C1E</color>
+    <color name="splash_background">#F5F5F7</color>
+    <color name="icon_background">#E9DDD3</color>
+</resources>
