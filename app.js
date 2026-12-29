@@ -1309,7 +1309,11 @@ async function loadFeed() {
     let renderData = data;
     if (data.delta && useDelta) {
       const mergedMap = new Map(lastItems.map((it) => [it.id, it]));
-      for (const it of (data.items || [])) mergedMap.set(it.id, it);
+      for (const it of (data.items || [])) {
+        // 아직 불러오지 않은 옛 대화가 바뀐 것(첨부 삭제 등)은 끼워 넣지 않는다. "이전 대화 더 보기"로 받는다.
+        if (it.acked && feedHasMore && !mergedMap.has(it.id) && (it.seq || 0) < (feedOldestSeq || 0)) continue;
+        mergedMap.set(it.id, it);
+      }
       const merged = Array.from(mergedMap.values()).sort((a, b) => (a.seq || 0) - (b.seq || 0));
       renderData = { ...data, items: merged, has_more: feedHasMore, oldest_seq: feedOldestSeq };
       if (data.newest_seq != null) {
