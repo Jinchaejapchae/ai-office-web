@@ -5,12 +5,14 @@ APK="$1"; SHOTS="$2"; PKG=com.jinchaejapchae.aioffice
 IMG="system-images;android-35;google_apis;x86_64"
 mkdir -p "$SHOTS"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 sdkmanager --install "$IMG" emulator platform-tools >/dev/null
 echo no | avdmanager create avd -n t -k "$IMG" -d pixel_7 --force >/dev/null
 emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 >"$SHOTS/emulator.log" 2>&1 &
 trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-timeout 300 adb wait-for-device
-timeout 300 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+sleep 5; kill -0 $! || { cat "$SHOTS/emulator.log"; exit 1; }
+timeout 120 adb wait-for-device
+timeout 240 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 
 shot() { adb exec-out screencap -p > "$SHOTS/$1.png"; }
 ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml || true; }
