@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261228b">
+<link rel="stylesheet" href="style.css?v=20261228c">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -376,6 +376,15 @@
 
     <div id="settings-panes" class="settings-panes">
       <div class="settings-pane is-active" data-settings-pane="chat">
+    <section class="setting-group" id="nickname-row" aria-labelledby="lbl-nickname">
+      <h2 class="setting-label" id="lbl-nickname">내 닉네임 (비서 호칭)</h2>
+      <div class="invite-row">
+        <input type="text" id="owner-nickname-input" class="invite-input" maxlength="24" placeholder="기본: 구글 아이디" autocomplete="off">
+        <button type="button" id="owner-nickname-save-btn" class="cb-insert-btn">저장</button>
+        <button type="button" id="owner-nickname-reset-btn" class="cb-insert-btn" title="구글 아이디 기본값으로 초기화">기본값</button>
+      </div>
+      <p id="owner-nickname-hint" class="cb-settings-hint">비워두면 로그인한 구글 아이디가 기본 호칭으로 사용됩니다. 닉네임을 바꾸면 다음 답변부터 바로 새 호칭으로 불러요.</p>
+    </section>
     <section class="setting-group" id="mode-row" aria-labelledby="lbl-mode">
       <h2 class="setting-label" id="lbl-mode">대화 방식</h2>
       <div class="checklist checklist-2col">
@@ -399,7 +408,7 @@
           <label class="check-item"><input type="radio" name="one-on-one-agent" value="click"><span>클릭</span></label>
           <label class="check-item"><input type="radio" name="one-on-one-agent" value="butjjang"><span>붓짱</span></label>
           <label class="check-item"><input type="radio" name="one-on-one-agent" value="bird"><span>버드</span></label>
-          <label class="check-item"><input type="radio" name="one-on-one-agent" value="gpt"><span>챗지피티</span></label>
+          <label class="check-item"><input type="radio" name="one-on-one-agent" value="gpt"><span>ChatGPT</span></label>
         </div>
       </details>
     </section>
@@ -419,7 +428,7 @@
           <label class="check-item"><input type="checkbox" class="participant-check" value="click"><span>클릭</span></label>
           <label class="check-item"><input type="checkbox" class="participant-check" value="butjjang"><span>붓짱</span></label>
           <label class="check-item"><input type="checkbox" class="participant-check" value="bird"><span>버드</span></label>
-          <label class="check-item"><input type="checkbox" class="participant-check" value="gpt"><span>챗지피티</span></label>
+          <label class="check-item"><input type="checkbox" class="participant-check" value="gpt"><span>ChatGPT</span></label>
         </div>
       </details>
     </section>
@@ -552,7 +561,7 @@
       </div>
       <div class="connect-row">
         <select id="connect-agent-select" class="cb-select" aria-label="연결할 비서 선택">
-          <option value="gpt">챗지피티 (ChatGPT / OpenAI)</option>
+          <option value="gpt">ChatGPT (OpenAI)</option>
           <option value="claude">Claude</option>
           <option value="antigravity">Antigravity</option>
           <option value="gemini">Gemini</option>
@@ -632,6 +641,6 @@
   </div>
 </dialog>
 
-<script src="app.js?v=20261228b"></script>
+<script src="app.js?v=20261228c"></script>
 </body>
 </html>
