@@ -1354,14 +1354,22 @@ function attachmentBlock(item) {
       });
       btn.appendChild(img);
       wrap.appendChild(btn);
-    } else if (meta.kind === "video") {
+    } else if (meta.kind === "video" || /\.(mp4|mov|m4v|webm|ogv)$/i.test(meta.filename || "")) {
       const video = document.createElement("video");
       video.src = url;
       video.controls = true;
+      video.playsInline = true;
       video.preload = "metadata";
       video.className = "attach-video";
       video.addEventListener("loadedmetadata", scrollFeedToBottomIfPinned, { once: true });
       wrap.appendChild(video);
+    } else if (meta.kind === "audio" || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(meta.filename || "")) {
+      const audio = document.createElement("audio");
+      audio.src = url;
+      audio.controls = true;
+      audio.preload = "metadata";
+      audio.className = "attach-audio";
+      wrap.appendChild(audio);
     } else {
       const link = document.createElement("a");
       link.href = url;
@@ -2965,6 +2973,8 @@ function extractArtifactsForItem(item) {
     const ext = (name.split(".").pop() || "").toLowerCase();
     let kind = "file";
     if (att.kind === "image" || /^(png|jpe?g|gif|webp)$/i.test(ext)) kind = "image";
+    else if (att.kind === "video" || /^(mp4|mov|m4v|webm|ogv)$/i.test(ext)) kind = "video";
+    else if (att.kind === "audio" || /^(mp3|m4a|wav|ogg|aac|flac)$/i.test(ext)) kind = "audio";
     else if (ext === "html" || ext === "htm") kind = "html_url";
     else if (ext === "svg") kind = "svg_url";
     out.push({
@@ -3201,6 +3211,30 @@ function renderWorkspace(items) {
       }
     });
     wrap.appendChild(img);
+    preview.appendChild(wrap);
+  } else if (activeArt.kind === "video" && activeArt.url) {
+    const wrap = document.createElement("div");
+    wrap.className = "ws-preview-media-wrap";
+    const video = document.createElement("video");
+    video.className = "ws-preview-video";
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    fetchAuthBlobUrl(activeArt.url).then((u) => { if (u) video.src = u; });
+    wrap.appendChild(video);
+    preview.appendChild(wrap);
+  } else if (activeArt.kind === "audio" && activeArt.url) {
+    const wrap = document.createElement("div");
+    wrap.className = "ws-preview-media-wrap ws-preview-audio-wrap";
+    const title = document.createElement("p");
+    title.className = "ws-empty-title";
+    title.textContent = `🎵 ${activeArt.name}`;
+    const audio = document.createElement("audio");
+    audio.className = "ws-preview-audio";
+    audio.controls = true;
+    audio.preload = "metadata";
+    fetchAuthBlobUrl(activeArt.url).then((u) => { if (u) audio.src = u; });
+    wrap.append(title, audio);
     preview.appendChild(wrap);
   } else if (activeArt.url) {
     const box = document.createElement("div");
