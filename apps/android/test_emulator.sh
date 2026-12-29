@@ -18,10 +18,11 @@ shot() { adb exec-out screencap -p > "$SHOTS/$1.png"; }
 ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml || true; }
 open_app() {
   adb shell am force-stop com.android.chrome; adb shell am force-stop "$PKG"
-  adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
+  adb logcat -c || true
+  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$PKG/com.google.androidbrowserhelper.trusted.LauncherActivity"
 }
 wait_text() {
-  for _ in $(seq 1 25); do ui > "$SHOTS/ui.xml"; grep -q "$1" "$SHOTS/ui.xml" && return 0; sleep 3; done
+  for _ in $(seq 1 15); do ui > "$SHOTS/ui.xml"; grep -q "$1" "$SHOTS/ui.xml" && return 0; sleep 3; done
   return 1
 }
 
@@ -32,7 +33,7 @@ adb install -r "$APK" >/dev/null
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 
 open_app
-wait_text "AI 비서실" || { shot fail; echo "비서실 화면이 뜨지 않음"; exit 1; }
+wait_text "AI 비서실" || { shot fail; adb logcat -d -t 3000 > "$SHOTS/logcat.txt"; grep -aE "AndroidRuntime|$PKG|TWALauncher|Fatal" "$SHOTS/logcat.txt" | head -40; echo "비서실 화면이 뜨지 않음"; exit 1; }
 sleep 4; shot login; ui > "$SHOTS/ui.xml"
 adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity" | tee "$SHOTS/top.txt"
 if grep -q 'text="[^"]*github.io' "$SHOTS/ui.xml"; then echo "주소창이 보임"; exit 1; fi
