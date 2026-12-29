@@ -2311,8 +2311,7 @@ button.tool:active,
   padding: 7px 12px;
   font-size: 12.5px;
   font-weight: 650;
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  color: #FFFFFF;
   white-space: nowrap;
   cursor: pointer;
   transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) ease;
@@ -3897,9 +3896,12 @@ html, body {
   color: var(--text-primary);
 }
 
-
-
-
+/* 앱 받기 */
+.app-release-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.app-release-row + .app-release-row { border-top: 1px solid var(--border); }
+.app-release-row .cb-settings-hint { margin: 2px 0 0; }
+.app-release-row .cb-insert-btn { flex: none; }
+.app-release-ver { margin-left: 8px; font-size: 12px; opacity: 0.6; }
 
 /* Workspace & chat video/audio preview */
 .ws-preview-media-wrap {
@@ -3929,3 +3931,4 @@ html, body {
   width: 100%;
   height: 36px;
 }
+

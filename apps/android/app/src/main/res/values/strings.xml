@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI 비서실</string>
+    <string name="launch_url" translatable="false">https://jinchaejapchae.github.io/ai-office-web/?app=android</string>
+    <string name="asset_statements" translatable="false">
+        [{\"relation\": [\"delegate_permission/common.handle_all_urls\"],
+          \"target\": {\"namespace\": \"web\", \"site\": \"https://jinchaejapchae.github.io\"}}]
+    </string>
+</resources>

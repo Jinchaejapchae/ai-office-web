@@ -47,6 +47,7 @@ const API_TIMEOUT_MS = 30000;   // Render 무료 서버가 깨어나는 시간�
 async function api(path, options = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), options.timeout || API_TIMEOUT_MS);
+  const token = sessionToken;
   let resp;
   try {
     resp = await fetch(CONFIG.RELAY_URL + path, {
@@ -54,7 +55,7 @@ async function api(path, options = {}) {
       signal: ctrl.signal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${sessionToken}`,
+        Authorization: `Bearer ${token}`,
         ...(options.headers || {}),
       },
     });
@@ -63,7 +64,10 @@ async function api(path, options = {}) {
   } finally {
     clearTimeout(timer);
   }
-  if (resp.status === 401) { logout(); throw new Error("세션 만료"); }
+  if (resp.status === 401) {
+    sessionExpired(token);
+    throw new Error("세션 만료");
+  }
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));
     throw new Error(data.detail || `요청 실패 (${resp.status})`);
@@ -76,12 +80,21 @@ async function api(path, options = {}) {
 function showRoom(email) {
   $("#login-gate").hidden = true;
   $("#room").hidden = false;
+  purgeFeedSnapshots(feedSnapScope());
   $("#who").textContent = email || sessionStorage.getItem("ai-office-email") || "";
   startWebSSE();
   refreshFeed();
 }
 
+let lastLoginEmail = "";
+
+// 서버가 이 토큰을 거절했다. 로그아웃 전에 보낸 요청의 답이 늦게 와서 새 로그인까지 끊지 않게 한다.
+function sessionExpired(token) {
+  if (token === sessionToken) logout();
+}
+
 function logout() {
+  lastLoginEmail = sessionStorage.getItem("ai-office-email") || lastLoginEmail;
   sessionToken = "";
   sessionStorage.removeItem("ai-office-session");
   sessionStorage.removeItem("ai-office-email");
@@ -95,21 +108,21 @@ function logout() {
   $("#feed").classList.remove("is-empty");
   if ($("#settings-dialog")?.open) $("#settings-dialog").close();
   if ($("#family-invite-section")) $("#family-invite-section").hidden = true;
-  if ($("#mac-release-section")) $("#mac-release-section").hidden = true;
+  if ($("#app-release-section")) $("#app-release-section").hidden = true;
   if ($("#info-dialog")?.open) $("#info-dialog").close();
   feedNodes.clear();
-  feedHydrated = false;
+  resetFeedState();
+  purgeFeedSnapshots();
+  htmlArtifactContentCache.clear();
   clearOptimisticBubble();
   ackSent.clear();
   artifactItemCache.clear();
-  lastFeedSig = "";
-  lastFeedEtag = "";
-  lastItems = [];
   pendingAttachments = [];
   renderAttachBar();
   clearReplyTarget();
   $("#room").hidden = true;
   $("#login-gate").hidden = false;
+  initGoogleLogin(); // 로그인된 채로 연 화면에는 아직 로그인 버튼이 없다
 }
 
 async function onGoogleCredential(response) {
@@ -124,7 +137,13 @@ async function onGoogleCredential(response) {
     sessionToken = data.session_token;
     sessionStorage.setItem("ai-office-session", sessionToken);
     if (data.email) sessionStorage.setItem("ai-office-email", data.email);
+    if (lastLoginEmail && data.email !== lastLoginEmail) {
+      location.reload(); // 다른 계정이면 화면에 남은 앞사람의 세션 목록·결론·파일까지 모두 버린다
+      return;
+    }
+    $("#login-error").textContent = "";
     showRoom(data.email);
+    if (notifyMode !== "off") syncPushSubscription(false); // 로그아웃할 때 끊은 알림을 다시 잇는다
   } catch (err) {
     $("#login-error").textContent = err.message;
   }
@@ -152,19 +171,72 @@ function boot() {
   });
   updateSettingsBadge();
   if (sessionToken) { showRoom(""); return; }
-  const init = () => {
-    if (!window.google?.accounts?.id) { setTimeout(init, 300); return; }
-    google.accounts.id.initialize({
-      client_id: CONFIG.GOOGLE_CLIENT_ID,
-      callback: onGoogleCredential,
-    });
-    google.accounts.id.renderButton($("#google-btn"),
-      { theme: "outline", size: "large", text: "signin_with" });
-  };
-  init();
+  initGoogleLogin(IN_APP);
 }
 
-$("#logout").addEventListener("click", logout);
+// 윈도우 앱과 안드로이드 앱은 시작 주소에 ?app=windows / ?app=android 를 붙여서 연다
+const IN_APP = ["windows", "android"].includes(new URLSearchParams(location.search).get("app"));
+let googleLoginReady = false;
+
+function initGoogleLogin(prompt = false) {
+  if (googleLoginReady) return;
+  if (!window.google?.accounts?.id) { setTimeout(() => initGoogleLogin(prompt), 300); return; }
+  googleLoginReady = true;
+  google.accounts.id.initialize({
+    client_id: CONFIG.GOOGLE_CLIENT_ID,
+    callback: onGoogleCredential,
+    auto_select: IN_APP, // 앱은 한 번 로그인한 계정으로 다음부터 바로 들어간다 (직접 로그아웃하면 풀림)
+  });
+  google.accounts.id.renderButton($("#google-btn"),
+    { theme: "outline", size: "large", text: "signin_with" });
+  if (prompt && !sessionToken) google.accounts.id.prompt(); // 앱을 켤 때만. 로그아웃 직후에는 묻지 않는다
+}
+
+let deviceSignOut = Promise.resolve();
+// 알림 등록은 브라우저에 하나뿐이라, 한 탭에서 로그아웃하면 이 브라우저의 다른 탭도 로그아웃한다
+const signOutChannel = "BroadcastChannel" in window ? new BroadcastChannel("ai-office-signout") : null;
+
+$("#logout").addEventListener("click", () => {
+  window.google?.accounts?.id?.disableAutoSelect();
+  const token = sessionToken;
+  signOutChannel?.postMessage("signout");
+  logout();
+  deviceSignOut = endServerSession(token, { dropPush: true });
+});
+
+signOutChannel?.addEventListener("message", () => {
+  const token = sessionToken;
+  if (!token) return;
+  logout();
+  endServerSession(token, { dropPush: false }); // 알림은 누른 탭이 끊는다
+});
+
+// 이 기기의 토큰을 서버에서 막고 알림 등록을 지운다. 같은 계정의 다른 기기는 그대로다.
+async function endServerSession(token, { dropPush }) {
+  pushSubscribed = false;
+  let sub = null;
+  if (dropPush) {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      sub = await reg?.pushManager?.getSubscription();
+    } catch { /* 알림을 못 쓰는 브라우저 */ }
+  }
+  const [server] = await Promise.allSettled([
+    token ? fetch(CONFIG.RELAY_URL + "/api/auth/logout", {
+      method: "POST",
+      keepalive: true, // 로그아웃하자마자 창을 닫아도 요청은 간다
+      signal: AbortSignal.timeout?.(8000),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ push_endpoint: sub?.endpoint || "" }),
+    }) : null,
+    sub?.unsubscribe(),
+  ]);
+  // 401은 이미 막힌 토큰이라 괜찮다
+  const failed = server.status === "rejected" || (server.value && !server.value.ok && server.value.status !== 401);
+  if (failed && !sessionToken) {
+    $("#login-error").textContent = "이 기기에서는 로그아웃했지만 서버에 알리지 못했어요. 이전 로그인은 늦어도 24시간 안에 만료됩니다.";
+  }
+}
 
 // ------------------------------------------------------------------ 설정 메뉴 (체크리스트 다이얼로그)
 
@@ -176,7 +248,7 @@ $("#settings-btn").addEventListener("click", () => {
   updateSettingsNavSummaries();
   settingsDialog.showModal();
   loadFamilyInviteSection();
-  loadMacReleaseSection();
+  loadAppReleaseSection();
   loadRoomSkills();
 });
 
@@ -395,8 +467,46 @@ let feedLoadMoreNode = null;
 const htmlArtifactContentCache = new Map();
 const htmlArtifactInFlight = new Set();
 
+const FEED_SNAP_PREFIX = "ai-office-feed-snap-";
+const FEED_SNAP_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+// 한 기기에서 다른 계정으로 로그인해도 앞사람의 대화가 보이지 않게 계정별로 나눠 둔다
+function feedSnapScope() {
+  const who = sessionStorage.getItem("ai-office-email") || sessionStorage.getItem("ai-office-room") || "";
+  return `${FEED_SNAP_PREFIX}v2:${encodeURIComponent(who.toLowerCase())}:`;
+}
+
 function feedSnapKey(sid) {
-  return `ai-office-feed-snap-v1:${sid || "default"}`;
+  return feedSnapScope() + (sid || "default");
+}
+
+// keepScope로 시작하는 것만 남기고 저장해 둔 대화를 지운다 (비우면 전부)
+function purgeFeedSnapshots(keepScope = "") {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(FEED_SNAP_PREFIX)) continue;
+      if (!keepScope || !key.startsWith(keepScope)) localStorage.removeItem(key);
+    }
+  } catch { /* 저장소를 못 쓰는 브라우저 */ }
+}
+
+function dropFeedSnapshot(sid) {
+  try { localStorage.removeItem(feedSnapKey(sid)); } catch { /* 위와 같음 */ }
+}
+
+// 커서와 목록을 비운다. 남겨 두면 증분으로 받은 새 대화가 이전 세션의 대화와 섞인다.
+// 번호도 올려서, 그 전에 보낸 요청의 답이 늦게 와도 버리게 한다(세션 이동, 비우기, 로그아웃).
+let feedEpoch = 0;
+
+function resetFeedState() {
+  feedEpoch += 1;
+  feedHydrated = false;
+  feedHasMore = false;
+  feedOldestSeq = null;
+  feedNewestSeq = null;
+  lastItems = [];
+  lastFeedSig = "";
+  lastFeedEtag = "";
 }
 
 function saveFeedSnapshot(sid, data) {
@@ -404,7 +514,7 @@ function saveFeedSnapshot(sid, data) {
     if (!data || !Array.isArray(data.items)) return;
     const snap = {
       items: data.items.slice(-FEED_PAGE_SIZE),
-      sessions: (data.sessions || []).slice(0, 40),
+      sessions: data.sessions || [],
       archived_sessions_count: data.archived_sessions_count || 0,
       has_more: !!data.has_more,
       oldest_seq: data.oldest_seq ?? null,
@@ -413,9 +523,16 @@ function saveFeedSnapshot(sid, data) {
       agent_status: data.agent_status || {},
       saved_at: Date.now(),
     };
-    localStorage.setItem(feedSnapKey(sid), JSON.stringify(snap));
+    const key = feedSnapKey(sid);
+    const text = JSON.stringify(snap);
+    try {
+      localStorage.setItem(key, text);
+    } catch {
+      purgeFeedSnapshots(); // 저장 공간이 찼으면 다른 세션 것을 비우고 한 번만 다시 쓴다
+      localStorage.setItem(key, text);
+    }
   } catch {
-    // localStorage quota exceeded — skip silently
+    // 저장하지 못해도 대화는 서버에서 받는다
   }
 }
 
@@ -425,6 +542,10 @@ function hydrateFeedFromSnapshot(sid) {
     if (!raw) return false;
     const snap = JSON.parse(raw);
     if (!snap || !Array.isArray(snap.items) || !snap.items.length) return false;
+    if (!(Date.now() - (snap.saved_at || 0) < FEED_SNAP_MAX_AGE_MS)) {
+      dropFeedSnapshot(sid);
+      return false;
+    }
     feedHasMore = !!snap.has_more;
     feedOldestSeq = snap.oldest_seq ?? null;
     feedNewestSeq = null; // still do fresh paginated check on boot to catch clears/edits
@@ -458,6 +579,7 @@ function ensureFeedLoadMoreNode() {
 async function loadOlderMessages() {
   if (loadingOlderFeed || !feedHasMore || feedOldestSeq == null || !sessionToken) return;
   loadingOlderFeed = true;
+  const epoch = feedEpoch;
   ensureFeedLoadMoreNode();
   const feed = $("#feed");
   const prevHeight = feed ? feed.scrollHeight : 0;
@@ -469,10 +591,12 @@ async function loadOlderMessages() {
       `&before_seq=${encodeURIComponent(feedOldestSeq)}` +
       `&limit=${FEED_PAGE_SIZE}&compact_html=1` +
       (showArchivedSessions ? "&include_archived=1" : "");
-    const resp = await fetch(url, { headers: { Authorization: `Bearer ${sessionToken}` } });
-    if (resp.status === 401) { logout(); return; }
+    const token = sessionToken;
+    const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (resp.status === 401) { sessionExpired(token); return; }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
+    if (epoch !== feedEpoch) return;
     const older = data.items || [];
     feedHasMore = !!data.has_more;
     if (data.oldest_seq != null) {
@@ -1127,17 +1251,18 @@ async function startWebSSE() {
   if (!sessionToken || document.hidden || sseAbortCtrl) return;
   const ctrl = new AbortController();
   sseAbortCtrl = ctrl;
+  const token = sessionToken;
   let retryMs = 3000;
   try {
     const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/events", {
       method: "GET",
       headers: {
-        Authorization: `Bearer ${sessionToken}`,
+        Authorization: `Bearer ${token}`,
         Accept: "text/event-stream",
       },
       signal: ctrl.signal,
     });
-    if (resp.status === 401) { logout(); return; }
+    if (resp.status === 401) { sessionExpired(token); return; }
     if (!resp.ok || !resp.body) {
       if (resp.status === 404) retryMs = 30000;
       throw new Error(`SSE ${resp.status}`);
@@ -1183,12 +1308,15 @@ function schedulePoll() {
 async function loadFeed() {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
+  const sid = currentSessionId;
+  const epoch = feedEpoch;
   try {
     if (!feedHydrated && !lastItems.length) {
       hydrateFeedFromSnapshot(currentSessionId);
     }
     const headers = { Authorization: `Bearer ${sessionToken}` };
     if (lastFeedEtag) headers["If-None-Match"] = lastFeedEtag;
+    const token = sessionToken;
     const useDelta = feedHydrated && feedNewestSeq != null;
     const qs = new URLSearchParams({
       session_id: currentSessionId,
@@ -1205,7 +1333,7 @@ async function loadFeed() {
       CONFIG.RELAY_URL + `/api/chat/feed?${qs.toString()}`,
       { headers, signal: ctrl.signal }
     );
-    if (resp.status === 401) { logout(); return; }
+    if (resp.status === 401) { sessionExpired(token); return; }
     if (resp.status === 304) {
       if (pollFailures > 0) { pollFailures = 0; setStatus(""); }
       return;
@@ -1216,7 +1344,12 @@ async function loadFeed() {
     }
     const etag = resp.headers.get("ETag") || "";
     const data = await resp.json();
-    if (!sessionToken) return;
+    if (epoch !== feedEpoch) return;
+    if (sid !== "default" && data.sessions?.length && !data.sessions.some((x) => x.id === sid)) {
+      dropFeedSnapshot(sid); // 보던 세션이 지워졌거나 보관됐다. 기본 회의실을 새로 받는다
+      selectSession("default");
+      return;
+    }
 
     // If screen was cleared on another device, reset delta cursor and do a clean page fetch
     const srvCleared = Number(data.cleared_before_seq || 0);
@@ -1244,7 +1377,11 @@ async function loadFeed() {
     let renderData = data;
     if (data.delta && useDelta) {
       const mergedMap = new Map(lastItems.map((it) => [it.id, it]));
-      for (const it of (data.items || [])) mergedMap.set(it.id, it);
+      for (const it of (data.items || [])) {
+        // 아직 불러오지 않은 옛 대화가 바뀐 것(첨부 삭제 등)은 끼워 넣지 않는다. "이전 대화 더 보기"로 받는다.
+        if (it.acked && feedHasMore && !mergedMap.has(it.id) && (it.seq || 0) < (feedOldestSeq || 0)) continue;
+        mergedMap.set(it.id, it);
+      }
       const merged = Array.from(mergedMap.values()).sort((a, b) => (a.seq || 0) - (b.seq || 0));
       renderData = { ...data, items: merged, has_more: feedHasMore, oldest_seq: feedOldestSeq };
       if (data.newest_seq != null) {
@@ -1260,7 +1397,7 @@ async function loadFeed() {
     if (sig !== lastFeedSig || wasFailing) {
       lastFeedSig = sig;
       renderFeed(renderData);
-      saveFeedSnapshot(currentSessionId, {
+      saveFeedSnapshot(sid, {
         ...renderData,
         has_more: feedHasMore,
         oldest_seq: feedOldestSeq,
@@ -1445,14 +1582,15 @@ async function uploadFilesInner(files) {
     }
     setStatus(`업로드 중… ${file.name}`);
     try {
+      const token = sessionToken;
       const form = new FormData();
       form.append("file", file);
       const resp = await fetch(CONFIG.RELAY_URL + "/api/chat/upload", {
         method: "POST",
-        headers: { Authorization: `Bearer ${sessionToken}` },
+        headers: { Authorization: `Bearer ${token}` },
         body: form,
       });
-      if (resp.status === 401) { logout(); return; }
+      if (resp.status === 401) { sessionExpired(token); return; }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.detail || `업로드 실패 (${resp.status})`);
       pendingAttachments.push(data.attachment);
@@ -1974,7 +2112,8 @@ $("#clear-btn").addEventListener("click", async () => {
   if (!confirm("화면을 비울까요? 원본은 서버에 그대로 보존되고, 화면에서만 숨겨집니다.\n비운 뒤 새 대화부터 다시 표시돼요.")) return;
   try {
     const data = await api(`/api/chat/clear?session_id=${encodeURIComponent(currentSessionId)}`, { method: "POST", body: "{}" });
-    lastItems = [];
+    resetFeedState();
+    dropFeedSnapshot(currentSessionId);
     clearReplyTarget();
     pendingAttachments = [];
     renderAttachBar();
@@ -2225,17 +2364,11 @@ $("#workspace-close-btn")?.addEventListener("click", () => {
 function selectSession(sid) {
   currentSessionId = sid || "default";
   localStorage.setItem("ai-office-session-id", currentSessionId);
-  feedHydrated = false;
-  feedHasMore = false;
-  feedOldestSeq = null;
-  feedNewestSeq = null;
-  lastItems = [];
+  resetFeedState();
   clearOptimisticBubble();
   selectedArtifactId = null;
   lastRenderedArtifactsKey = "";
   lastRenderedPreviewKey = "";
-  lastFeedSig = "";
-  lastFeedEtag = "";
   hydrateFeedFromSnapshot(currentSessionId);
   if (!isDesktopViewport()) {
     sessionsOpen = false;
@@ -2268,10 +2401,6 @@ function renderSessions(sessions) {
     sessions = [{ id: "default", title: "기본 회의실", message_count: 0 }];
   }
   sessionsList = sessions;
-  if (!sessions.some((s) => s.id === currentSessionId)) {
-    currentSessionId = "default";
-    localStorage.setItem("ai-office-session-id", currentSessionId);
-  }
   const activeSess = sessions.find((s) => s.id === currentSessionId) || sessions[0];
   const pill = $("#active-session-pill");
   if (pill && activeSess) pill.textContent = activeSess.title;
@@ -2339,14 +2468,14 @@ function renderSessions(sessions) {
           body: JSON.stringify({ id: sess.id }),
         });
         const nextList = res.sessions || [];
-        if (currentSessionId === sess.id || !nextList.some((x) => x.id === currentSessionId)) {
-          currentSessionId = res.next_session_id || (nextList[0]?.id) || "default";
-          localStorage.setItem("ai-office-session-id", currentSessionId);
-        }
+        dropFeedSnapshot(sess.id);
+        const moved = currentSessionId === sess.id || !nextList.some((x) => x.id === currentSessionId);
+        const nextId = moved ? (res.next_session_id || (nextList[0]?.id) || "default") : currentSessionId;
+        if (moved) currentSessionId = nextId;
         lastFeedSig = "";
         lastFeedEtag = "";
         renderSessions(nextList);
-        refreshFeed();
+        if (moved) selectSession(nextId); else refreshFeed();
         showToast(res.reset_only
           ? "마지막 세션의 대화를 비우고 초기화했습니다."
           : `'${sess.title}' 세션을 삭제했습니다.`);
@@ -3165,12 +3294,13 @@ function renderWorkspace(items) {
       const aid = activeArt.htmlArtifactId;
       if (!htmlArtifactInFlight.has(aid) && sessionToken) {
         htmlArtifactInFlight.add(aid);
+        const token = sessionToken;
         fetch(CONFIG.RELAY_URL + `/api/chat/html-artifact/${encodeURIComponent(aid)}`, {
           headers: { Authorization: `Bearer ${sessionToken}` },
         })
           .then((r) => (r.ok ? r.json() : null))
           .then((res) => {
-            if (res && typeof res.content === "string") {
+            if (token === sessionToken && res && typeof res.content === "string") {
               htmlArtifactContentCache.set(aid, res.content);
               artifactItemCache.clear();
               lastRenderedPreviewKey = "";
@@ -4119,6 +4249,7 @@ async function showLocalWebNotification(title, body, tag) {
 }
 
 async function syncPushSubscription(requestPrompt = false) {
+  await deviceSignOut; // 로그아웃 직후 다시 로그인해도 해제가 등록을 지우지 않게 차례를 지킨다
   if (!("Notification" in window)) {
     updateNotifyUI();
     return;
@@ -4271,7 +4402,7 @@ $$('input[name="local-exec-mode"]').forEach((el) => {
 
 ensureServiceWorker().then(() => {
   updateNotifyUI();
-  if ("Notification" in window && Notification.permission === "granted" && notifyMode !== "off") {
+  if (sessionToken && "Notification" in window && Notification.permission === "granted" && notifyMode !== "off") {
     syncPushSubscription(false);
   }
 });
@@ -4388,65 +4519,85 @@ $("#invite-copy-btn")?.addEventListener("click", async () => {
   }
 });
 
-// ------------------------------------------------------------------ 맥 네이티브 앱 최신판 다운로드 (Oracle 호스팅)
-let latestMacRelease = null;
+// ------------------------------------------------------------------ 앱 받기 (맥 · 윈도우 · 안드로이드, Oracle 호스팅)
+const APP_RELEASES = {
+  mac: { label: "맥", hint: "압축을 풀고 응용 프로그램 폴더에 넣어 주세요. 다음부터는 앱 안에서 업데이트됩니다." },
+  windows: { label: "윈도우", hint: "받은 파일을 실행해 주세요. '추가 정보'가 보이면 누른 뒤 '실행'을 누르면 됩니다." },
+  android: { label: "안드로이드", hint: "받은 파일을 열어 설치해 주세요. 처음 한 번 '이 출처 허용'을 물어봅니다." },
+};
 
-async function loadMacReleaseSection() {
-  const sec = $("#mac-release-section");
-  if (!sec || !sessionToken) {
-    if (sec) sec.hidden = true;
-    return;
-  }
-  try {
-    const resp = await fetch(CONFIG.RELAY_URL + "/api/app/mac/latest", {
-      headers: { Authorization: `Bearer ${sessionToken}` },
-    });
-    if (!resp.ok) { sec.hidden = true; return; }
-    const data = await resp.json();
-    if (!data || !data.available || !data.version) {
-      sec.hidden = true;
-      latestMacRelease = null;
-      return;
+async function loadAppReleaseSection() {
+  const sec = $("#app-release-section");
+  if (!sec) return;
+  const token = sessionToken;
+  const found = token ? await Promise.all(Object.keys(APP_RELEASES).map(async (platform) => {
+    try {
+      const resp = await fetch(`${CONFIG.RELAY_URL}/api/app/${platform}/latest`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = resp.ok ? await resp.json() : null;
+      return data?.available && data.version ? { platform, ...data } : null;
+    } catch {
+      return null;
     }
-    latestMacRelease = data;
-    const verEl = $("#mac-release-ver");
-    const notesEl = $("#mac-release-notes");
-    if (verEl) verEl.textContent = `v${data.version}`;
-    if (notesEl) notesEl.textContent = data.notes || "압축을 풀고 응용 프로그램 폴더에 넣으면 다음부터는 앱 안에서 원버튼 자동 업데이트됩니다.";
-    sec.hidden = false;
-    syncInviteNavVisibility();
-  } catch {
-    sec.hidden = true;
-    syncInviteNavVisibility();
-  }
+  })) : [];
+  if (token !== sessionToken) return; // 기다리는 사이 로그아웃했거나 계정이 바뀜
+  const releases = found.filter(Boolean);
+  $("#app-release-list").replaceChildren(...releases.map(appReleaseRow));
+  sec.hidden = !releases.length;
+  syncInviteNavVisibility();
 }
 
-$("#mac-release-dl-btn")?.addEventListener("click", async () => {
+function appReleaseRow(rel) {
+  const { label, hint } = APP_RELEASES[rel.platform];
+  const row = document.createElement("div");
+  row.className = "app-release-row";
+  const info = document.createElement("div");
+  const name = document.createElement("strong");
+  name.textContent = `${label} 앱`;
+  const ver = document.createElement("span");
+  ver.className = "app-release-ver";
+  ver.textContent = `v${rel.version}`;
+  const help = document.createElement("p");
+  help.className = "cb-settings-hint";
+  help.textContent = hint;
+  info.append(name, ver, help);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "cb-insert-btn";
+  btn.textContent = "받기";
+  btn.setAttribute("aria-label", `${label} 앱 받기`);
+  btn.addEventListener("click", () => downloadAppRelease(rel, btn));
+  row.append(info, btn);
+  return row;
+}
+
+async function downloadAppRelease(rel, btn) {
   if (!sessionToken) return;
-  const btn = $("#mac-release-dl-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "다운로드 중..."; }
+  const { label } = APP_RELEASES[rel.platform];
+  btn.disabled = true;
+  btn.textContent = "받는 중…";
   try {
-    const path = (latestMacRelease && latestMacRelease.download_path) || "/api/app/mac/download";
-    const resp = await fetch(CONFIG.RELAY_URL + path, {
+    const resp = await fetch(CONFIG.RELAY_URL + rel.download_path, {
       headers: { Authorization: `Bearer ${sessionToken}` },
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const blob = await resp.blob();
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(await resp.blob());
     const a = document.createElement("a");
     a.href = url;
-    a.download = (latestMacRelease && latestMacRelease.filename) || "AI-Office-Mac.zip";
+    a.download = rel.filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setStatus("맥 앱 최신판(.zip)을 받았어요! 압축 풀고 실행하면 다음부턴 앱 안에서 원버튼 업데이트됩니다.");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    setStatus(`${label} 앱을 받았어요.`);
   } catch (e) {
-    setStatus(`맥 앱 다운로드 실패: ${e.message || e}`, true);
+    setStatus(`${label} 앱을 받지 못했어요: ${e.message || e}`, true);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "맥 앱 최신판 받기 (.zip)"; }
+    btn.disabled = false;
+    btn.textContent = "받기";
   }
-});
+}
 
 // ------------------------------------------------------------------ 모바일 화면 자동 맞춤 (iPhone PWA · 카메라 복귀 · 키보드 하단 고정)
 function isTextInputFocused() {
@@ -4531,7 +4682,7 @@ const SETTINGS_TITLES = {
   exec: "실행 권한 · 코드 연동",
   notify: "답변 알림",
   theme: "화면 테마",
-  invite: "가족 초대 · 맥 앱",
+  invite: "가족 초대 · 앱 받기",
   connect: "비서 연결 · 방 키",
   record: "대화 기록",
 };
@@ -4565,8 +4716,8 @@ function syncInviteNavVisibility() {
   const navBtn = document.querySelector('.snav-item[data-snav="invite"]');
   if (!navBtn) return;
   const invSec = $("#family-invite-section");
-  const macSec = $("#mac-release-section");
-  const visible = Boolean((invSec && !invSec.hidden) || (macSec && !macSec.hidden));
+  const appSec = $("#app-release-section");
+  const visible = Boolean((invSec && !invSec.hidden) || (appSec && !appSec.hidden));
   navBtn.hidden = !visible;
   if (!visible && activeSettingsPane === "invite") {
     selectSettingsPane("chat");
@@ -4574,8 +4725,8 @@ function syncInviteNavVisibility() {
   const sub = document.querySelector('[data-snav-sub="invite"]');
   if (sub) {
     const hasInv = invSec && !invSec.hidden;
-    const hasMac = macSec && !macSec.hidden;
-    sub.textContent = hasInv && hasMac ? "초대 · 맥 앱 최신판" : (hasInv ? "원클릭 초대" : "맥 앱 최신판");
+    const hasApp = appSec && !appSec.hidden;
+    sub.textContent = hasInv && hasApp ? "초대 · 앱 받기" : (hasInv ? "원클릭 초대" : "맥 · 윈도우 · 안드로이드");
   }
 }
 
@@ -5100,7 +5251,7 @@ async function saveOwnerNickname(rawValue) {
     lastFeedEtag = null;
     const call = formatOwnerCallName(res.owner_name);
     setStatus(nick ? `닉네임을 '${res.owner_name}'(호칭: ${call})으로 저장했어요.` : `구글 아이디 기본 호칭(${call})으로 초기화했어요.`);
-    pollFeed().catch(() => {});
+    refreshFeed();
   } catch (e) {
     setStatus(`닉네임 저장 실패: ${e.message || e}`, true);
   } finally {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<link rel="manifest" href="manifest.webmanifest?v=20261224a">
+<link rel="manifest" href="manifest.webmanifest?v=20261229b">
 <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1C1C1E" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20261229a">
+<link rel="stylesheet" href="style.css?v=20261229d">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -359,7 +359,7 @@
       </button>
       <button type="button" class="snav-item" data-snav="invite" hidden>
         <span class="snav-ico" aria-hidden="true">👨‍👩‍👧</span>
-        <span class="snav-txt"><strong>가족 초대 · 맥 앱</strong><small data-snav-sub="invite">초대 · 최신판</small></span>
+        <span class="snav-txt"><strong>가족 초대 · 앱 받기</strong><small data-snav-sub="invite">초대 · 최신판</small></span>
         <span class="snav-chev" aria-hidden="true">&rsaquo;</span>
       </button>
       <button type="button" class="snav-item" data-snav="connect">
@@ -542,15 +542,9 @@
       </div>
       <div id="invite-rooms-list" class="invite-list" aria-live="polite"></div>
     </section>
-    <section class="setting-group" id="mac-release-section" aria-labelledby="lbl-mac-release" hidden>
-      <div class="connect-head">
-        <h2 class="setting-label" id="lbl-mac-release">맥 네이티브 앱 최신판</h2>
-        <span id="mac-release-ver" class="agent-status-chip is-on"></span>
-      </div>
-      <p id="mac-release-notes" class="cb-settings-hint"></p>
-      <div class="connect-actions">
-        <button type="button" id="mac-release-dl-btn" class="cb-insert-btn">맥 앱 최신판 받기 (.zip)</button>
-      </div>
+    <section class="setting-group" id="app-release-section" aria-labelledby="lbl-app-release" hidden>
+      <h2 class="setting-label" id="lbl-app-release">앱 받기</h2>
+      <div id="app-release-list"></div>
     </section>
       </div>
       <div class="settings-pane" data-settings-pane="connect">
@@ -641,6 +635,6 @@
   </div>
 </dialog>
 
-<script src="app.js?v=20261229a"></script>
+<script src="app.js?v=20261229d"></script>
 </body>
 </html>
