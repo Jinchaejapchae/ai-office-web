@@ -76,6 +76,7 @@ async function api(path, options = {}) {
 function showRoom(email) {
   $("#login-gate").hidden = true;
   $("#room").hidden = false;
+  purgeFeedSnapshots(feedSnapScope());
   $("#who").textContent = email || sessionStorage.getItem("ai-office-email") || "";
   startWebSSE();
   refreshFeed();
@@ -98,13 +99,12 @@ function logout() {
   if ($("#mac-release-section")) $("#mac-release-section").hidden = true;
   if ($("#info-dialog")?.open) $("#info-dialog").close();
   feedNodes.clear();
-  feedHydrated = false;
+  resetFeedState();
+  purgeFeedSnapshots();
+  htmlArtifactContentCache.clear();
   clearOptimisticBubble();
   ackSent.clear();
   artifactItemCache.clear();
-  lastFeedSig = "";
-  lastFeedEtag = "";
-  lastItems = [];
   pendingAttachments = [];
   renderAttachBar();
   clearReplyTarget();
@@ -395,8 +395,42 @@ let feedLoadMoreNode = null;
 const htmlArtifactContentCache = new Map();
 const htmlArtifactInFlight = new Set();
 
+const FEED_SNAP_PREFIX = "ai-office-feed-snap-";
+const FEED_SNAP_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+// 한 기기에서 다른 계정으로 로그인해도 앞사람의 대화가 보이지 않게 계정별로 나눠 둔다
+function feedSnapScope() {
+  const who = sessionStorage.getItem("ai-office-email") || sessionStorage.getItem("ai-office-room") || "";
+  return `${FEED_SNAP_PREFIX}v2:${encodeURIComponent(who.toLowerCase())}:`;
+}
+
 function feedSnapKey(sid) {
-  return `ai-office-feed-snap-v1:${sid || "default"}`;
+  return feedSnapScope() + (sid || "default");
+}
+
+// keepScope로 시작하는 것만 남기고 저장해 둔 대화를 지운다 (비우면 전부)
+function purgeFeedSnapshots(keepScope = "") {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(FEED_SNAP_PREFIX)) continue;
+      if (!keepScope || !key.startsWith(keepScope)) localStorage.removeItem(key);
+    }
+  } catch { /* 저장소를 못 쓰는 브라우저 */ }
+}
+
+function dropFeedSnapshot(sid) {
+  try { localStorage.removeItem(feedSnapKey(sid)); } catch { /* 위와 같음 */ }
+}
+
+// 커서와 목록을 비운다. 남겨 두면 증분으로 받은 새 대화가 이전 세션의 대화와 섞인다.
+function resetFeedState() {
+  feedHydrated = false;
+  feedHasMore = false;
+  feedOldestSeq = null;
+  feedNewestSeq = null;
+  lastItems = [];
+  lastFeedSig = "";
+  lastFeedEtag = "";
 }
 
 function saveFeedSnapshot(sid, data) {
@@ -413,9 +447,16 @@ function saveFeedSnapshot(sid, data) {
       agent_status: data.agent_status || {},
       saved_at: Date.now(),
     };
-    localStorage.setItem(feedSnapKey(sid), JSON.stringify(snap));
+    const key = feedSnapKey(sid);
+    const text = JSON.stringify(snap);
+    try {
+      localStorage.setItem(key, text);
+    } catch {
+      purgeFeedSnapshots(); // 저장 공간이 찼으면 다른 세션 것을 비우고 한 번만 다시 쓴다
+      localStorage.setItem(key, text);
+    }
   } catch {
-    // localStorage quota exceeded — skip silently
+    // 저장하지 못해도 대화는 서버에서 받는다
   }
 }
 
@@ -425,6 +466,10 @@ function hydrateFeedFromSnapshot(sid) {
     if (!raw) return false;
     const snap = JSON.parse(raw);
     if (!snap || !Array.isArray(snap.items) || !snap.items.length) return false;
+    if (!(Date.now() - (snap.saved_at || 0) < FEED_SNAP_MAX_AGE_MS)) {
+      dropFeedSnapshot(sid);
+      return false;
+    }
     feedHasMore = !!snap.has_more;
     feedOldestSeq = snap.oldest_seq ?? null;
     feedNewestSeq = null; // still do fresh paginated check on boot to catch clears/edits
@@ -458,6 +503,7 @@ function ensureFeedLoadMoreNode() {
 async function loadOlderMessages() {
   if (loadingOlderFeed || !feedHasMore || feedOldestSeq == null || !sessionToken) return;
   loadingOlderFeed = true;
+  const sid = currentSessionId;
   ensureFeedLoadMoreNode();
   const feed = $("#feed");
   const prevHeight = feed ? feed.scrollHeight : 0;
@@ -473,6 +519,7 @@ async function loadOlderMessages() {
     if (resp.status === 401) { logout(); return; }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
+    if (sid !== currentSessionId) return; // 받는 사이 다른 세션으로 옮겼다
     const older = data.items || [];
     feedHasMore = !!data.has_more;
     if (data.oldest_seq != null) {
@@ -1183,6 +1230,7 @@ function schedulePoll() {
 async function loadFeed() {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
+  const sid = currentSessionId;
   try {
     if (!feedHydrated && !lastItems.length) {
       hydrateFeedFromSnapshot(currentSessionId);
@@ -1217,6 +1265,8 @@ async function loadFeed() {
     const etag = resp.headers.get("ETag") || "";
     const data = await resp.json();
     if (!sessionToken) return;
+    // 받는 사이 다른 세션으로 옮겼으면 버린다. 옮길 때 부른 새로고침이 이어서 돈다.
+    if (sid !== currentSessionId) return;
 
     // If screen was cleared on another device, reset delta cursor and do a clean page fetch
     const srvCleared = Number(data.cleared_before_seq || 0);
@@ -1260,7 +1310,12 @@ async function loadFeed() {
     if (sig !== lastFeedSig || wasFailing) {
       lastFeedSig = sig;
       renderFeed(renderData);
-      saveFeedSnapshot(currentSessionId, {
+      if (sid !== currentSessionId) { // 보던 세션이 목록에서 사라져 기본 회의실로 옮겨졌다
+        resetFeedState();
+        feedQueued = true;
+        return;
+      }
+      saveFeedSnapshot(sid, {
         ...renderData,
         has_more: feedHasMore,
         oldest_seq: feedOldestSeq,
@@ -1966,7 +2021,8 @@ $("#clear-btn").addEventListener("click", async () => {
   if (!confirm("화면을 비울까요? 원본은 서버에 그대로 보존되고, 화면에서만 숨겨집니다.\n비운 뒤 새 대화부터 다시 표시돼요.")) return;
   try {
     const data = await api(`/api/chat/clear?session_id=${encodeURIComponent(currentSessionId)}`, { method: "POST", body: "{}" });
-    lastItems = [];
+    resetFeedState();
+    dropFeedSnapshot(currentSessionId);
     clearReplyTarget();
     pendingAttachments = [];
     renderAttachBar();
@@ -2217,17 +2273,11 @@ $("#workspace-close-btn")?.addEventListener("click", () => {
 function selectSession(sid) {
   currentSessionId = sid || "default";
   localStorage.setItem("ai-office-session-id", currentSessionId);
-  feedHydrated = false;
-  feedHasMore = false;
-  feedOldestSeq = null;
-  feedNewestSeq = null;
-  lastItems = [];
+  resetFeedState();
   clearOptimisticBubble();
   selectedArtifactId = null;
   lastRenderedArtifactsKey = "";
   lastRenderedPreviewKey = "";
-  lastFeedSig = "";
-  lastFeedEtag = "";
   hydrateFeedFromSnapshot(currentSessionId);
   if (!isDesktopViewport()) {
     sessionsOpen = false;
@@ -2331,14 +2381,14 @@ function renderSessions(sessions) {
           body: JSON.stringify({ id: sess.id }),
         });
         const nextList = res.sessions || [];
-        if (currentSessionId === sess.id || !nextList.some((x) => x.id === currentSessionId)) {
-          currentSessionId = res.next_session_id || (nextList[0]?.id) || "default";
-          localStorage.setItem("ai-office-session-id", currentSessionId);
-        }
+        dropFeedSnapshot(sess.id);
+        const moved = currentSessionId === sess.id || !nextList.some((x) => x.id === currentSessionId);
+        const nextId = moved ? (res.next_session_id || (nextList[0]?.id) || "default") : currentSessionId;
+        if (moved) currentSessionId = nextId;
         lastFeedSig = "";
         lastFeedEtag = "";
         renderSessions(nextList);
-        refreshFeed();
+        if (moved) selectSession(nextId); else refreshFeed();
         showToast(res.reset_only
           ? "마지막 세션의 대화를 비우고 초기화했습니다."
           : `'${sess.title}' 세션을 삭제했습니다.`);
@@ -5066,7 +5116,7 @@ async function saveOwnerNickname(rawValue) {
     lastFeedEtag = null;
     const call = formatOwnerCallName(res.owner_name);
     setStatus(nick ? `닉네임을 '${res.owner_name}'(호칭: ${call})으로 저장했어요.` : `구글 아이디 기본 호칭(${call})으로 초기화했어요.`);
-    pollFeed().catch(() => {});
+    refreshFeed();
   } catch (e) {
     setStatus(`닉네임 저장 실패: ${e.message || e}`, true);
   } finally {
