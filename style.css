@@ -2875,10 +2875,36 @@ button.tool:active,
 :root[data-theme="dark"] .code-card .tok-op { color: #79C0FF; }
 :root[data-theme="dark"] .code-card .tok-kw { color: #D2A8FF; }
 
-/* ------------------------------------------------------------------ 설정창 2열 호버·클릭 + 모바일 자동 드릴다운 */
+/* ------------------------------------------------------------------ 설정창 2열 호버·클릭 + 모바일 자동 드릴다운 + 메인 동일 스프링 모션 */
 #settings-dialog.settings-split-dialog {
   width: min(670px, calc(100dvw - 24px));
   max-height: min(560px, calc(var(--app-vh, 100dvh) - 28px));
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(0.96);
+  transition:
+    transform 340ms var(--ease-spring),
+    opacity 220ms ease-out,
+    display 240ms ease-out,
+    overlay 240ms ease-out;
+  transition-behavior: allow-discrete;
+}
+#settings-dialog.settings-split-dialog[open] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+@starting-style {
+  #settings-dialog.settings-split-dialog[open] {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+}
+#settings-dialog.settings-split-dialog::backdrop {
+  transition:
+    background-color 240ms ease-out,
+    backdrop-filter 240ms ease-out,
+    display 240ms ease-out,
+    overlay 240ms ease-out;
+  transition-behavior: allow-discrete;
 }
 .settings-head-left {
   display: flex;
@@ -2896,6 +2922,21 @@ button.tool:active,
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-snappy),
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
+}
+.settings-back-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--btn-surface-shadow-hover);
+  border-color: var(--border-strong);
+}
+.settings-back-btn:active {
+  transform: translateY(1px) scale(0.95);
+  box-shadow: var(--btn-surface-shadow-active);
+  transition-duration: 90ms;
 }
 .settings-split-body {
   display: grid;
@@ -2925,11 +2966,22 @@ button.tool:active,
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform var(--dur-spring) var(--ease-spring), box-shadow 140ms ease;
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) var(--ease-snappy);
 }
 .snav-item:hover {
   background: var(--bg-surface);
   border-color: var(--border);
+  transform: translateY(-1px);
+  box-shadow: var(--btn-surface-shadow);
+}
+.snav-item:active {
+  transform: translateY(1px) scale(0.97);
+  box-shadow: var(--btn-surface-shadow-active);
+  transition-duration: 90ms;
 }
 .snav-item.is-active {
   background: var(--accent-soft);
@@ -2939,6 +2991,12 @@ button.tool:active,
 .snav-ico {
   font-size: 14px;
   flex: none;
+  display: inline-block;
+  transition: transform var(--dur-spring) var(--ease-spring);
+}
+.snav-item:hover .snav-ico,
+.snav-item.is-active .snav-ico {
+  transform: scale(1.1);
 }
 .snav-txt {
   display: flex;
@@ -2967,11 +3025,15 @@ button.tool:active,
   font-weight: 700;
   color: var(--text-tertiary);
   flex: none;
-  transition: transform 180ms var(--ease-snappy), color 140ms ease;
+  transition: transform var(--dur-spring) var(--ease-spring), color var(--dur-fast) ease;
+}
+.snav-item:hover .snav-chev {
+  transform: translateX(2px);
+  color: var(--text-secondary);
 }
 .snav-item.is-active .snav-chev {
   color: var(--accent);
-  transform: translateX(2px);
+  transform: translateX(3px);
 }
 .settings-panes {
   padding: 14px 16px;
@@ -2985,11 +3047,56 @@ button.tool:active,
 }
 .settings-pane.is-active {
   display: flex;
-  animation: settingsPaneIn 220ms var(--ease-snappy);
+  animation: settingsPaneMove 340ms var(--ease-spring) both, settingsPaneFade 200ms ease-out both;
 }
-@keyframes settingsPaneIn {
-  from { opacity: 0; transform: translateX(-6px); }
-  to { opacity: 1; transform: translateX(0); }
+@keyframes settingsPaneMove {
+  from { transform: translate3d(10px, 4px, 0) scale(0.985); }
+  to { transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes settingsPaneFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 설정창 내부 섹션·토글·상세 접기 부드러운 순차 등장 및 물리 피드백 */
+.settings-pane.is-active > .setting-group:not([hidden]) {
+  animation: settingsGroupRise 300ms var(--ease-snappy) both;
+}
+.settings-pane.is-active > .setting-group:not([hidden]):nth-of-type(2) { animation-delay: 35ms; }
+.settings-pane.is-active > .setting-group:not([hidden]):nth-of-type(3) { animation-delay: 70ms; }
+.settings-pane.is-active > .setting-group:not([hidden]):nth-of-type(4) { animation-delay: 105ms; }
+@keyframes settingsGroupRise {
+  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+#settings-dialog .more-agents > summary {
+  cursor: pointer;
+  transition: color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+}
+#settings-dialog .more-agents[open] > .checklist {
+  animation: settingsGroupRise 260ms var(--ease-snappy) both;
+}
+#settings-dialog .check-item:has(input:checked) {
+  border-color: var(--accent-border, var(--accent));
+  background: var(--accent-soft);
+}
+#settings-dialog .setting-actions button,
+#settings-dialog .connect-actions button {
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-snappy),
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
+}
+#settings-dialog .cb-select,
+#settings-dialog .invite-input {
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) var(--ease-snappy), background-color var(--dur-fast) ease;
+}
+#settings-dialog #invite-copy-box:not([hidden]),
+#settings-dialog #connect-provider-row:not([hidden]),
+#settings-dialog #skills-installed-wrap:not([hidden]) {
+  animation: settingsGroupRise 240ms var(--ease-snappy) both;
 }
 
 @media (max-width: 599px) {
@@ -3013,6 +3120,9 @@ button.tool:active,
     box-shadow: var(--btn-surface-shadow);
     padding: 10px 12px;
   }
+  #settings-dialog:not([data-drill="1"]) .settings-nav {
+    animation: settingsDrillBack 280ms var(--ease-snappy) both;
+  }
   #settings-dialog:not([data-drill="1"]) .settings-panes {
     display: none;
   }
@@ -3020,12 +3130,16 @@ button.tool:active,
     display: none;
   }
   #settings-dialog[data-drill="1"] .settings-pane.is-active {
-    animation: settingsDrillIn 220ms var(--ease-snappy);
+    animation: settingsDrillIn 320ms var(--ease-spring) both, settingsPaneFade 180ms ease-out both;
   }
 }
 @keyframes settingsDrillIn {
-  from { opacity: 0; transform: translateX(14px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { transform: translate3d(18px, 0, 0) scale(0.99); }
+  to { transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes settingsDrillBack {
+  from { opacity: 0; transform: translate3d(-14px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 /* ------------------------------------------------------------------ GitHub 스킬 · MCP 스토어 카드 */
@@ -3054,6 +3168,18 @@ button.tool:active,
   padding: 3px 8px;
   border-radius: 7px;
   cursor: pointer;
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+.skills-filter-btn:hover {
+  color: var(--text-primary);
+}
+.skills-filter-btn:active {
+  transform: scale(0.94);
+  transition-duration: 90ms;
 }
 .skills-filter-btn.is-active {
   background: var(--bg-surface);
@@ -3074,6 +3200,18 @@ button.tool:active,
   border-radius: 10px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) var(--ease-snappy);
+  animation: settingsGroupRise 240ms var(--ease-snappy) both;
+}
+.skill-card-row:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--btn-surface-shadow);
 }
 .skill-card-main {
   min-width: 0;
@@ -3122,6 +3260,28 @@ button.tool:active,
 .skill-toggle-btn.is-on {
   color: var(--success);
   border-color: rgba(48, 209, 88, 0.42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #settings-dialog.settings-split-dialog,
+  #settings-dialog.settings-split-dialog[open],
+  .snav-item,
+  .snav-ico,
+  .snav-chev,
+  .settings-back-btn,
+  .skills-filter-btn,
+  .skill-card-row {
+    transition-duration: 80ms !important;
+    transform: none !important;
+  }
+  .settings-pane.is-active,
+  .settings-pane.is-active > .setting-group,
+  #settings-dialog .more-agents[open] > .checklist,
+  #settings-dialog:not([data-drill="1"]) .settings-nav,
+  #settings-dialog[data-drill="1"] .settings-pane.is-active,
+  .skill-card-row {
+    animation: none !important;
+  }
 }
 
 /* ------------------------------------------------------------------ iOS 카메라·키보드 복귀 시 하단 입력창 고정 */
@@ -3621,5 +3781,56 @@ html, body {
   border-color: var(--accent-border, var(--accent));
   background: var(--accent-soft);
 }
+
+/* @ 멘션 연결 상태 점 · 미연결 요청 배지 */
+.mention-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mention-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.mention-dot.is-ok {
+  background: #30D158;
+  box-shadow: 0 0 0 2px rgba(48, 209, 88, 0.22);
+}
+.mention-dot.is-off {
+  background: #FF9F0A;
+  box-shadow: 0 0 0 2px rgba(255, 159, 10, 0.22);
+}
+.mention-opt.is-disconnected {
+  color: var(--text-secondary);
+  border-color: rgba(255, 159, 10, 0.35);
+}
+.mention-opt.is-disconnected.active {
+  background: #FF9F0A;
+  color: #fff;
+  border-color: #FF9F0A;
+}
+.mention-empty-connect {
+  width: 100%;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 159, 10, 0.42);
+  background: rgba(255, 159, 10, 0.12);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-spring) var(--ease-spring), background-color var(--dur-fast) ease;
+}
+.mention-empty-connect:hover {
+  background: rgba(255, 159, 10, 0.20);
+  transform: translateY(-1px);
+}
+.mention-empty-connect:active {
+  transform: translateY(1px) scale(0.98);
+}
+
 
 

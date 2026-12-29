@@ -596,7 +596,22 @@ function agentStatusSummary(name, data) {
   return { label: "미연결", cls: "is-off" };
 }
 
+function isAgentConnected(name, data = lastStatusData) {
+  const { cls } = agentStatusSummary(name, data);
+  return cls === "is-ok" || cls === "is-busy";
+}
+
+function promptAgentConnectRequest(agentId) {
+  const label = NAMES[agentId] || agentId;
+  setStatus(`🔌 ${label} 모델이 현재 미연결 상태입니다. 먼저 연결해 주세요!`);
+  openAgentConnect(agentId);
+}
+
 function insertAgentMention(name) {
+  if (!isAgentConnected(name, lastStatusData)) {
+    promptAgentConnectRequest(name);
+    return;
+  }
   const input = $("#input");
   if (!input) return;
   const item = MENTION_ITEMS.find((m) => m.id === name);
@@ -645,14 +660,15 @@ function renderAgentStatus(data) {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = `agent-status-chip ${cls}`;
-    chip.title = `${NAMES[name] || name} 호출하기 (@멘션 입력)`;
     const dot = document.createElement("span");
     dot.className = "agent-status-dot";
     dot.setAttribute("aria-hidden", "true");
     chip.appendChild(dot);
     const mainTxt = document.createElement("span");
     mainTxt.textContent = cls === "is-ok" ? `${NAMES[name] || name}` : `${NAMES[name] || name} · ${label}`;
-    chip.title = `${NAMES[name] || name} · ${label} (탭해서 @멘션 입력)`;
+    chip.title = (cls === "is-ok" || cls === "is-busy")
+      ? `${NAMES[name] || name} · ${label} (탭해서 @멘션 입력)`
+      : `${NAMES[name] || name} · ${label} (탭해서 연결 설정 열기)`;
     chip.appendChild(mainTxt);
     if (cls === "is-off") {
       const loginTag = document.createElement("span");
@@ -661,7 +677,7 @@ function renderAgentStatus(data) {
       loginTag.title = `${NAMES[name] || name} 로그인 · 연결 설정 열기`;
       loginTag.addEventListener("click", (e) => {
         e.stopPropagation();
-        openAgentConnect(name);
+        promptAgentConnectRequest(name);
       });
       chip.appendChild(loginTag);
     }
@@ -1311,6 +1327,16 @@ $("#composer").addEventListener("submit", async (event) => {
   const input = $("#input");
   const message = input.value.trim();
   if (!message && !pendingAttachments.length) return;
+  if (lastStatusData) {
+    const lowerMsg = message.toLowerCase();
+    const mentionedAgents = MENTION_ITEMS
+      .filter((it) => it.id !== "all" && it.kw.some((k) => lowerMsg.includes(`@${k}`)))
+      .map((it) => it.id);
+    if (mentionedAgents.length > 0 && !mentionedAgents.some((id) => isAgentConnected(id, lastStatusData))) {
+      promptAgentConnectRequest(mentionedAgents[0]);
+      return;
+    }
+  }
 
   let payload;
   if (mode === "one-on-one") {
@@ -1390,9 +1416,33 @@ function closeMentionMenu() {
   if (menu) { menu.hidden = true; menu.innerHTML = ""; }
 }
 
+function connectedMentionAgentIds() {
+  const connected = new Set();
+  for (const it of MENTION_ITEMS) {
+    if (it.id === "all") continue;
+    if (isAgentConnected(it.id, lastStatusData)) connected.add(it.id);
+  }
+  return connected;
+}
+
 function applyMentionItem(item) {
   const input = $("#input");
   if (!input || !mentionRange) return;
+  const connected = connectedMentionAgentIds();
+  const isConn = item.id === "all" ? connected.size > 0 : connected.has(item.id);
+  if (!isConn) {
+    const val = input.value;
+    input.value = val.slice(0, mentionRange.start) + val.slice(mentionRange.end);
+    input.setSelectionRange(mentionRange.start, mentionRange.start);
+    closeMentionMenu();
+    if (item.id === "all") {
+      setStatus("🔌 현재 연결된 모델이 없습니다. 먼저 비서를 연결해 주세요!");
+      openAgentConnect("gpt");
+    } else {
+      promptAgentConnectRequest(item.id);
+    }
+    return;
+  }
   const val = input.value;
   input.value = val.slice(0, mentionRange.start) + item.insert + val.slice(mentionRange.end);
   const pos = mentionRange.start + item.insert.length;
@@ -1404,17 +1454,48 @@ function applyMentionItem(item) {
 function renderMentionMenu() {
   const menu = $("#mention-menu");
   if (!menu) return;
-  if (!mentionMatches.length) { closeMentionMenu(); return; }
+  const connected = connectedMentionAgentIds();
+  if (!mentionMatches.length) {
+    if (mentionRange && connected.size === 0) {
+      menu.innerHTML = "";
+      const emptyBtn = document.createElement("button");
+      emptyBtn.type = "button";
+      emptyBtn.className = "mention-empty-connect";
+      emptyBtn.textContent = "🔌 현재 연결된 모델이 없습니다 · 눌러서 비서 연결하기";
+      emptyBtn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const input = $("#input");
+        if (input && mentionRange) {
+          input.value = input.value.slice(0, mentionRange.start) + input.value.slice(mentionRange.end);
+        }
+        closeMentionMenu();
+        setStatus("🔌 먼저 비서를 연결해 주세요!");
+        openAgentConnect("gpt");
+      });
+      menu.appendChild(emptyBtn);
+      menu.hidden = false;
+      return;
+    }
+    closeMentionMenu();
+    return;
+  }
   mentionIdx = ((mentionIdx % mentionMatches.length) + mentionMatches.length) % mentionMatches.length;
   menu.innerHTML = "";
   mentionMatches.forEach((item, idx) => {
+    const isConn = item.id === "all" ? connected.size > 0 : connected.has(item.id);
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "mention-opt" + (idx === mentionIdx ? " active" : "");
+    btn.className = "mention-opt" + (idx === mentionIdx ? " active" : "") + (isConn ? "" : " is-disconnected");
     btn.setAttribute("role", "option");
     btn.setAttribute("aria-selected", String(idx === mentionIdx));
-    btn.textContent = `@${item.label}`;
-    btn.title = item.sub;
+    const dot = document.createElement("span");
+    dot.className = "mention-dot " + (isConn ? "is-ok" : "is-off");
+    dot.setAttribute("aria-hidden", "true");
+    btn.appendChild(dot);
+    const txt = document.createElement("span");
+    txt.textContent = isConn ? `@${item.label}` : `@${item.label} (미연결 · 연결 요청)`;
+    btn.appendChild(txt);
+    btn.title = isConn ? item.sub : `${item.label} 미연결 — 선택 시 연결 설정을 엽니다`;
     btn.addEventListener("mousedown", (e) => { e.preventDefault(); applyMentionItem(item); });
     menu.appendChild(btn);
   });
@@ -1430,11 +1511,24 @@ function updateMentionMenu() {
   const q = m[1].toLowerCase();
   const atPos = before.lastIndexOf("@");
   mentionRange = { start: atPos, end: pos };
+  const connected = connectedMentionAgentIds();
   if (q) {
-    mentionMatches = MENTION_ITEMS.filter((it) => it.kw.some((k) => k.includes(q)));
+    mentionMatches = MENTION_ITEMS
+      .filter((it) => it.kw.some((k) => k.includes(q)))
+      .sort((a, b) => {
+        const ac = a.id === "all" ? connected.size > 0 : connected.has(a.id);
+        const bc = b.id === "all" ? connected.size > 0 : connected.has(b.id);
+        return ac === bc ? 0 : (ac ? -1 : 1);
+      });
   } else {
     const activeIds = new Set(visibleStatusAgents(lastStatusData));
-    mentionMatches = MENTION_ITEMS.filter((it) => it.id === "all" || activeIds.has(it.id));
+    const connectedActive = MENTION_ITEMS.filter((it) => it.id !== "all" && activeIds.has(it.id) && connected.has(it.id));
+    if (connectedActive.length > 0) {
+      mentionMatches = [MENTION_ITEMS[0], ...connectedActive];
+    } else {
+      const anyConnected = MENTION_ITEMS.filter((it) => it.id !== "all" && connected.has(it.id));
+      mentionMatches = anyConnected.length > 0 ? [MENTION_ITEMS[0], ...anyConnected] : [];
+    }
   }
   mentionIdx = 0;
   renderMentionMenu();
