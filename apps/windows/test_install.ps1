@@ -3,7 +3,8 @@
 param([string]$Setup, [string]$Shots)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Shots | Out-Null
-function Fail($m) { Write-Host "FAIL: $m"; exit 1 }
+function Fail($m) { Write-Host "::error::$m"; exit 1 }
+trap { Write-Host "::error::$_ (line $($_.InvocationInfo.ScriptLineNumber))"; exit 1 }
 
 $p = Start-Process $Setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($p.ExitCode) { Fail "setup exit $($p.ExitCode)" }
@@ -11,7 +12,7 @@ $name = "AI " + [string][char]0xBE44 + [char]0xC11C + [char]0xC2E4 + '.lnk'
 $start = Join-Path ([Environment]::GetFolderPath('Programs')) $name
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) $name
 $auto = Join-Path ([Environment]::GetFolderPath('Startup')) $name
-if (!(Test-Path $start)) { Fail 'no start menu shortcut' }
+if (!(Test-Path $start)) { Fail "no start menu shortcut: $start | $((Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Filter *.lnk).Name -join ', ')" }
 if (!(Test-Path $desk)) { Fail 'no desktop shortcut' }
 if (Test-Path $auto) { Fail 'autostart must be off by default' }
 $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($start)

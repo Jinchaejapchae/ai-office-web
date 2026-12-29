@@ -10,9 +10,6 @@ on:
 
 permissions:
   contents: read
-concurrency:
-  group: office-apps-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   android:
@@ -24,7 +21,7 @@ jobs:
       run:
         working-directory: apps/android
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - name: Build
         env:
@@ -46,7 +43,7 @@ jobs:
           echo "$AI_OFFICE_VERSION" > "$RUNNER_TEMP/out/version.txt"
           "$(ls -d "$ANDROID_HOME"/build-tools/36.* | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP/out/AI-Office-Android.apk" | grep SHA-256
           echo "ARTIFACT=$NAME" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ARTIFACT }}
           path: ${{ runner.temp }}/out/
@@ -56,7 +53,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           bash test_emulator.sh "$RUNNER_TEMP/out/AI-Office-Android.apk" "$RUNNER_TEMP/shots"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: android-screens, path: "${{ runner.temp }}/shots/" }
 
@@ -68,7 +65,7 @@ jobs:
         shell: pwsh
         working-directory: apps/windows
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - name: Build
         run: |
@@ -77,13 +74,13 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$v" "/O$out" ai-office.iss
           if ($LASTEXITCODE) { exit 1 }
           Set-Content "$out\version.txt" $v
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-release
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
       - name: Install, open and uninstall
         run: ./test_install.ps1 -Setup "$env:RUNNER_TEMP\out\AI-Office-Windows-Setup.exe" -Shots "$env:RUNNER_TEMP\shots"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: windows-screens, path: "${{ runner.temp }}/shots/" }

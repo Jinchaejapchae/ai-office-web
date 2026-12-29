@@ -2311,8 +2311,7 @@ button.tool:active,
   padding: 7px 12px;
   font-size: 12.5px;
   font-weight: 650;
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  color: #FFFFFF;
   white-space: nowrap;
   cursor: pointer;
   transition: transform var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) ease;
