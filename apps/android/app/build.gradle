@@ -1,0 +1,37 @@
+plugins { id "com.android.application" }
+
+// 서명 키는 저장소에 두지 않는다. 환경변수가 없으면 시험용(debug) 키로 서명한다.
+def keystorePath = System.getenv("AI_OFFICE_KEYSTORE")
+
+android {
+    namespace "com.jinchaejapchae.aioffice"
+    compileSdk 36
+    defaultConfig {
+        applicationId "com.jinchaejapchae.aioffice"
+        minSdk 26
+        targetSdk 36
+        versionCode Integer.parseInt(System.getenv("AI_OFFICE_VERSION_CODE") ?: "1")
+        versionName System.getenv("AI_OFFICE_VERSION") ?: "dev"
+    }
+    signingConfigs {
+        if (keystorePath) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv("AI_OFFICE_KEYSTORE_PASSWORD")
+                keyAlias "ai-office"
+                keyPassword System.getenv("AI_OFFICE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            signingConfig keystorePath ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0"
+}

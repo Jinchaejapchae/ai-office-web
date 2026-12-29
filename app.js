@@ -99,7 +99,7 @@ function logout() {
   $("#feed").classList.remove("is-empty");
   if ($("#settings-dialog")?.open) $("#settings-dialog").close();
   if ($("#family-invite-section")) $("#family-invite-section").hidden = true;
-  if ($("#mac-release-section")) $("#mac-release-section").hidden = true;
+  if ($("#app-release-section")) $("#app-release-section").hidden = true;
   if ($("#info-dialog")?.open) $("#info-dialog").close();
   feedNodes.clear();
   resetFeedState();
@@ -113,6 +113,7 @@ function logout() {
   clearReplyTarget();
   $("#room").hidden = true;
   $("#login-gate").hidden = false;
+  initGoogleLogin(); // 로그인된 채로 연 화면에는 아직 로그인 버튼이 없다
 }
 
 async function onGoogleCredential(response) {
@@ -159,19 +160,31 @@ function boot() {
   });
   updateSettingsBadge();
   if (sessionToken) { showRoom(""); return; }
-  const init = () => {
-    if (!window.google?.accounts?.id) { setTimeout(init, 300); return; }
-    google.accounts.id.initialize({
-      client_id: CONFIG.GOOGLE_CLIENT_ID,
-      callback: onGoogleCredential,
-    });
-    google.accounts.id.renderButton($("#google-btn"),
-      { theme: "outline", size: "large", text: "signin_with" });
-  };
-  init();
+  initGoogleLogin();
 }
 
-$("#logout").addEventListener("click", logout);
+// 윈도우 앱과 안드로이드 앱은 시작 주소에 ?app=windows / ?app=android 를 붙여서 연다
+const IN_APP = ["windows", "android"].includes(new URLSearchParams(location.search).get("app"));
+let googleLoginReady = false;
+
+function initGoogleLogin() {
+  if (googleLoginReady) return;
+  if (!window.google?.accounts?.id) { setTimeout(initGoogleLogin, 300); return; }
+  googleLoginReady = true;
+  google.accounts.id.initialize({
+    client_id: CONFIG.GOOGLE_CLIENT_ID,
+    callback: onGoogleCredential,
+    auto_select: IN_APP, // 앱은 한 번 로그인한 계정으로 다음부터 바로 들어간다 (직접 로그아웃하면 풀림)
+  });
+  google.accounts.id.renderButton($("#google-btn"),
+    { theme: "outline", size: "large", text: "signin_with" });
+  if (IN_APP && !sessionToken) google.accounts.id.prompt();
+}
+
+$("#logout").addEventListener("click", () => {
+  window.google?.accounts?.id?.disableAutoSelect();
+  logout();
+});
 
 // ------------------------------------------------------------------ 설정 메뉴 (체크리스트 다이얼로그)
 
@@ -183,7 +196,7 @@ $("#settings-btn").addEventListener("click", () => {
   updateSettingsNavSummaries();
   settingsDialog.showModal();
   loadFamilyInviteSection();
-  loadMacReleaseSection();
+  loadAppReleaseSection();
   loadRoomSkills();
 });
 
@@ -4415,65 +4428,85 @@ $("#invite-copy-btn")?.addEventListener("click", async () => {
   }
 });
 
-// ------------------------------------------------------------------ 맥 네이티브 앱 최신판 다운로드 (Oracle 호스팅)
-let latestMacRelease = null;
+// ------------------------------------------------------------------ 앱 받기 (맥 · 윈도우 · 안드로이드, Oracle 호스팅)
+const APP_RELEASES = {
+  mac: { label: "맥", hint: "압축을 풀고 응용 프로그램 폴더에 넣어 주세요. 다음부터는 앱 안에서 업데이트됩니다." },
+  windows: { label: "윈도우", hint: "받은 파일을 실행해 주세요. '추가 정보'가 보이면 누른 뒤 '실행'을 누르면 됩니다." },
+  android: { label: "안드로이드", hint: "받은 파일을 열어 설치해 주세요. 처음 한 번 '이 출처 허용'을 물어봅니다." },
+};
 
-async function loadMacReleaseSection() {
-  const sec = $("#mac-release-section");
-  if (!sec || !sessionToken) {
-    if (sec) sec.hidden = true;
-    return;
-  }
-  try {
-    const resp = await fetch(CONFIG.RELAY_URL + "/api/app/mac/latest", {
-      headers: { Authorization: `Bearer ${sessionToken}` },
-    });
-    if (!resp.ok) { sec.hidden = true; return; }
-    const data = await resp.json();
-    if (!data || !data.available || !data.version) {
-      sec.hidden = true;
-      latestMacRelease = null;
-      return;
+async function loadAppReleaseSection() {
+  const sec = $("#app-release-section");
+  if (!sec) return;
+  const token = sessionToken;
+  const found = token ? await Promise.all(Object.keys(APP_RELEASES).map(async (platform) => {
+    try {
+      const resp = await fetch(`${CONFIG.RELAY_URL}/api/app/${platform}/latest`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = resp.ok ? await resp.json() : null;
+      return data?.available && data.version ? { platform, ...data } : null;
+    } catch {
+      return null;
     }
-    latestMacRelease = data;
-    const verEl = $("#mac-release-ver");
-    const notesEl = $("#mac-release-notes");
-    if (verEl) verEl.textContent = `v${data.version}`;
-    if (notesEl) notesEl.textContent = data.notes || "압축을 풀고 응용 프로그램 폴더에 넣으면 다음부터는 앱 안에서 원버튼 자동 업데이트됩니다.";
-    sec.hidden = false;
-    syncInviteNavVisibility();
-  } catch {
-    sec.hidden = true;
-    syncInviteNavVisibility();
-  }
+  })) : [];
+  if (token !== sessionToken) return; // 기다리는 사이 로그아웃했거나 계정이 바뀜
+  const releases = found.filter(Boolean);
+  $("#app-release-list").replaceChildren(...releases.map(appReleaseRow));
+  sec.hidden = !releases.length;
+  syncInviteNavVisibility();
 }
 
-$("#mac-release-dl-btn")?.addEventListener("click", async () => {
+function appReleaseRow(rel) {
+  const { label, hint } = APP_RELEASES[rel.platform];
+  const row = document.createElement("div");
+  row.className = "app-release-row";
+  const info = document.createElement("div");
+  const name = document.createElement("strong");
+  name.textContent = `${label} 앱`;
+  const ver = document.createElement("span");
+  ver.className = "app-release-ver";
+  ver.textContent = `v${rel.version}`;
+  const help = document.createElement("p");
+  help.className = "cb-settings-hint";
+  help.textContent = hint;
+  info.append(name, ver, help);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "cb-insert-btn";
+  btn.textContent = "받기";
+  btn.setAttribute("aria-label", `${label} 앱 받기`);
+  btn.addEventListener("click", () => downloadAppRelease(rel, btn));
+  row.append(info, btn);
+  return row;
+}
+
+async function downloadAppRelease(rel, btn) {
   if (!sessionToken) return;
-  const btn = $("#mac-release-dl-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "다운로드 중..."; }
+  const { label } = APP_RELEASES[rel.platform];
+  btn.disabled = true;
+  btn.textContent = "받는 중…";
   try {
-    const path = (latestMacRelease && latestMacRelease.download_path) || "/api/app/mac/download";
-    const resp = await fetch(CONFIG.RELAY_URL + path, {
+    const resp = await fetch(CONFIG.RELAY_URL + rel.download_path, {
       headers: { Authorization: `Bearer ${sessionToken}` },
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const blob = await resp.blob();
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(await resp.blob());
     const a = document.createElement("a");
     a.href = url;
-    a.download = (latestMacRelease && latestMacRelease.filename) || "AI-Office-Mac.zip";
+    a.download = rel.filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setStatus("맥 앱 최신판(.zip)을 받았어요! 압축 풀고 실행하면 다음부턴 앱 안에서 원버튼 업데이트됩니다.");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    setStatus(`${label} 앱을 받았어요.`);
   } catch (e) {
-    setStatus(`맥 앱 다운로드 실패: ${e.message || e}`, true);
+    setStatus(`${label} 앱을 받지 못했어요: ${e.message || e}`, true);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "맥 앱 최신판 받기 (.zip)"; }
+    btn.disabled = false;
+    btn.textContent = "받기";
   }
-});
+}
 
 // ------------------------------------------------------------------ 모바일 화면 자동 맞춤 (iPhone PWA · 카메라 복귀 · 키보드 하단 고정)
 function isTextInputFocused() {
@@ -4558,7 +4591,7 @@ const SETTINGS_TITLES = {
   exec: "실행 권한 · 코드 연동",
   notify: "답변 알림",
   theme: "화면 테마",
-  invite: "가족 초대 · 맥 앱",
+  invite: "가족 초대 · 앱 받기",
   connect: "비서 연결 · 방 키",
   record: "대화 기록",
 };
@@ -4592,8 +4625,8 @@ function syncInviteNavVisibility() {
   const navBtn = document.querySelector('.snav-item[data-snav="invite"]');
   if (!navBtn) return;
   const invSec = $("#family-invite-section");
-  const macSec = $("#mac-release-section");
-  const visible = Boolean((invSec && !invSec.hidden) || (macSec && !macSec.hidden));
+  const appSec = $("#app-release-section");
+  const visible = Boolean((invSec && !invSec.hidden) || (appSec && !appSec.hidden));
   navBtn.hidden = !visible;
   if (!visible && activeSettingsPane === "invite") {
     selectSettingsPane("chat");
@@ -4601,8 +4634,8 @@ function syncInviteNavVisibility() {
   const sub = document.querySelector('[data-snav-sub="invite"]');
   if (sub) {
     const hasInv = invSec && !invSec.hidden;
-    const hasMac = macSec && !macSec.hidden;
-    sub.textContent = hasInv && hasMac ? "초대 · 맥 앱 최신판" : (hasInv ? "원클릭 초대" : "맥 앱 최신판");
+    const hasApp = appSec && !appSec.hidden;
+    sub.textContent = hasInv && hasApp ? "초대 · 앱 받기" : (hasInv ? "원클릭 초대" : "맥 · 윈도우 · 안드로이드");
   }
 }
 

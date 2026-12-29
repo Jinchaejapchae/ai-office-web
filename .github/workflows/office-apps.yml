@@ -1,0 +1,89 @@
+# AI 비서실 안드로이드(APK)와 윈도우(설치 파일)를 만들고, 실제로 설치해 열어 본다.
+name: office-apps
+on:
+  pull_request:
+    paths: ["apps/android/**", "apps/windows/**", ".github/workflows/office-apps.yml"]
+  push:
+    branches: [main]
+    paths: ["apps/android/**", "apps/windows/**", ".github/workflows/office-apps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: office-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    # 서명 키는 main에서만 쓸 수 있는 환경에 둔다. PR에서는 시험용 키로 서명한다.
+    environment: ${{ github.ref == 'refs/heads/main' && 'android-release' || '' }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Build
+        env:
+          KEYSTORE_B64: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_B64 || '' }}
+          AI_OFFICE_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          AI_OFFICE_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          export AI_OFFICE_VERSION="$(TZ=Asia/Seoul date +%Y.%m.%d)-$GITHUB_RUN_NUMBER"
+          NAME=android-test
+          if [ -n "$KEYSTORE_B64" ]; then
+            export AI_OFFICE_KEYSTORE="$RUNNER_TEMP/release.jks"
+            (umask 077; printf %s "$KEYSTORE_B64" | base64 -d > "$AI_OFFICE_KEYSTORE")
+            NAME=android-release
+          fi
+          gradle --no-daemon -q :app:lintVitalRelease :app:assembleRelease
+          rm -f "$RUNNER_TEMP/release.jks"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/AI-Office-Android.apk"
+          echo "$AI_OFFICE_VERSION" > "$RUNNER_TEMP/out/version.txt"
+          "$(ls -d "$ANDROID_HOME"/build-tools/36.* | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP/out/AI-Office-Android.apk" | grep SHA-256
+          echo "ARTIFACT=$NAME" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+      - name: Install and open on an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          bash test_emulator.sh "$RUNNER_TEMP/out/AI-Office-Android.apk" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-screens, path: "${{ runner.temp }}/shots/" }
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Build
+        run: |
+          $v = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'UTC', 'Korea Standard Time').ToString('yyyy.MM.dd') + "-$env:GITHUB_RUN_NUMBER"
+          $out = "$env:RUNNER_TEMP\out"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$v" "/O$out" ai-office.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Set-Content "$out\version.txt" $v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+      - name: Install, open and uninstall
+        run: ./test_install.ps1 -Setup "$env:RUNNER_TEMP\out\AI-Office-Windows-Setup.exe" -Shots "$env:RUNNER_TEMP\shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-screens, path: "${{ runner.temp }}/shots/" }

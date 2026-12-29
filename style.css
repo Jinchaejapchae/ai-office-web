@@ -3897,6 +3897,9 @@ html, body {
   color: var(--text-primary);
 }
 
-
-
-
+/* 앱 받기 */
+.app-release-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.app-release-row + .app-release-row { border-top: 1px solid var(--border); }
+.app-release-row .cb-settings-hint { margin: 2px 0 0; }
+.app-release-row .cb-insert-btn { flex: none; }
+.app-release-ver { margin-left: 8px; font-size: 12px; opacity: 0.6; }
