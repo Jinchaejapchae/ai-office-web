@@ -430,7 +430,11 @@ function dropFeedSnapshot(sid) {
 }
 
 // 커서와 목록을 비운다. 남겨 두면 증분으로 받은 새 대화가 이전 세션의 대화와 섞인다.
+// 번호도 올려서, 그 전에 보낸 요청의 답이 늦게 와도 버리게 한다(세션 이동, 비우기, 로그아웃).
+let feedEpoch = 0;
+
 function resetFeedState() {
+  feedEpoch += 1;
   feedHydrated = false;
   feedHasMore = false;
   feedOldestSeq = null;
@@ -445,7 +449,7 @@ function saveFeedSnapshot(sid, data) {
     if (!data || !Array.isArray(data.items)) return;
     const snap = {
       items: data.items.slice(-FEED_PAGE_SIZE),
-      sessions: (data.sessions || []).slice(0, 40),
+      sessions: data.sessions || [],
       archived_sessions_count: data.archived_sessions_count || 0,
       has_more: !!data.has_more,
       oldest_seq: data.oldest_seq ?? null,
@@ -510,8 +514,7 @@ function ensureFeedLoadMoreNode() {
 async function loadOlderMessages() {
   if (loadingOlderFeed || !feedHasMore || feedOldestSeq == null || !sessionToken) return;
   loadingOlderFeed = true;
-  const sid = currentSessionId;
-  const token = sessionToken;
+  const epoch = feedEpoch;
   ensureFeedLoadMoreNode();
   const feed = $("#feed");
   const prevHeight = feed ? feed.scrollHeight : 0;
@@ -527,7 +530,7 @@ async function loadOlderMessages() {
     if (resp.status === 401) { logout(); return; }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
-    if (token !== sessionToken || sid !== currentSessionId) return; // 받는 사이 로그아웃하거나 다른 세션으로 옮겼다
+    if (epoch !== feedEpoch) return;
     const older = data.items || [];
     feedHasMore = !!data.has_more;
     if (data.oldest_seq != null) {
@@ -1239,7 +1242,7 @@ async function loadFeed() {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
   const sid = currentSessionId;
-  const token = sessionToken;
+  const epoch = feedEpoch;
   try {
     if (!feedHydrated && !lastItems.length) {
       hydrateFeedFromSnapshot(currentSessionId);
@@ -1273,9 +1276,12 @@ async function loadFeed() {
     }
     const etag = resp.headers.get("ETag") || "";
     const data = await resp.json();
-    if (token !== sessionToken) return; // 받는 사이 로그아웃했거나 다른 계정으로 들어왔다
-    // 받는 사이 다른 세션으로 옮겼으면 버린다. 옮길 때 부른 새로고침이 이어서 돈다.
-    if (sid !== currentSessionId) return;
+    if (epoch !== feedEpoch) return;
+    if (sid !== "default" && data.sessions?.length && !data.sessions.some((x) => x.id === sid)) {
+      dropFeedSnapshot(sid); // 보던 세션이 지워졌거나 보관됐다. 기본 회의실을 새로 받는다
+      selectSession("default");
+      return;
+    }
 
     // If screen was cleared on another device, reset delta cursor and do a clean page fetch
     const srvCleared = Number(data.cleared_before_seq || 0);
@@ -1319,11 +1325,6 @@ async function loadFeed() {
     if (sig !== lastFeedSig || wasFailing) {
       lastFeedSig = sig;
       renderFeed(renderData);
-      if (sid !== currentSessionId) { // 보던 세션이 목록에서 사라져 기본 회의실로 옮겨졌다
-        resetFeedState();
-        feedQueued = true;
-        return;
-      }
       saveFeedSnapshot(sid, {
         ...renderData,
         has_more: feedHasMore,
@@ -2319,10 +2320,6 @@ function renderSessions(sessions) {
     sessions = [{ id: "default", title: "기본 회의실", message_count: 0 }];
   }
   sessionsList = sessions;
-  if (!sessions.some((s) => s.id === currentSessionId)) {
-    currentSessionId = "default";
-    localStorage.setItem("ai-office-session-id", currentSessionId);
-  }
   const activeSess = sessions.find((s) => s.id === currentSessionId) || sessions[0];
   const pill = $("#active-session-pill");
   if (pill && activeSess) pill.textContent = activeSess.title;
