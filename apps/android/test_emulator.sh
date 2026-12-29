@@ -33,7 +33,9 @@ adb install -r "$APK" >/dev/null
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 
 open_app
-wait_text "AI 비서실" || { shot fail; adb logcat -d -t 3000 > "$SHOTS/logcat.txt"; grep -aE "AndroidRuntime|$PKG|TWALauncher|Fatal" "$SHOTS/logcat.txt" | head -40; echo "비서실 화면이 뜨지 않음"; exit 1; }
+sleep 3; shot open3; sleep 6; shot open9
+adb logcat -d > "$SHOTS/logcat.txt"; adb shell dumpsys activity activities > "$SHOTS/activities.txt"
+wait_text "AI 비서실" || { shot fail; echo "비서실 화면이 뜨지 않음"; exit 1; }
 sleep 4; shot login; ui > "$SHOTS/ui.xml"
 adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity" | tee "$SHOTS/top.txt"
 if grep -q 'text="[^"]*github.io' "$SHOTS/ui.xml"; then echo "주소창이 보임"; exit 1; fi
