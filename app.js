@@ -1011,6 +1011,7 @@ function renderAgentStatus(data) {
 
   trig.addEventListener("click", (ev) => {
     ev.stopPropagation();
+    if (typeof closeCodingMenu === "function") closeCodingMenu();
     modelMenuOpen = !modelMenuOpen;
     wrap.classList.toggle("is-open", modelMenuOpen);
     pop.hidden = !modelMenuOpen;
@@ -4101,12 +4102,14 @@ function getCodingTargetLabel(target) {
 }
 
 function getSelectedCodingRepo() {
-  const inlineSel = $("#coding-repo-select");
   const settingsSel = $("#cb-repo-select");
-  const skip = (v) => !v || v === "__add__" || v === "__new__";
-  const candidate = (inlineSel && !skip(inlineSel.value))
-    ? inlineSel.value
-    : (settingsSel && !skip(settingsSel.value) ? settingsSel.value : (localStorage.getItem("ai-office-cb-repo") || "EarthCity"));
+  const saved = localStorage.getItem("ai-office-cb-repo");
+  if (saved && saved !== "__add__" && saved !== "__new__") {
+    return String(saved).trim();
+  }
+  const candidate = (settingsSel && settingsSel.value && settingsSel.value !== "__add__" && settingsSel.value !== "__new__")
+    ? settingsSel.value
+    : "EarthCity";
   return String(candidate || "").trim();
 }
 
@@ -4171,13 +4174,25 @@ function formatOutgoingCodingMessage(rawMessage) {
   return `@뮤즈 ${divTag} ${trimmed}`;
 }
 
+let codingMenuOpen = false;
+let codingMenuDismissBound = false;
+
+function closeCodingMenu() {
+  if (!codingMenuOpen) return;
+  codingMenuOpen = false;
+  const wrap = $("#coding-menu-wrap");
+  const pop = $("#coding-menu-popover");
+  const btn = $("#coding-toggle-btn");
+  if (wrap) wrap.classList.remove("is-open");
+  if (pop) pop.hidden = true;
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
 function renderCodingToggleBar() {
+  const wrap = $("#coding-menu-wrap");
   const btn = $("#coding-toggle-btn");
   const lbl = $("#coding-toggle-label");
-  const crumb1 = $("#coding-crumb-1");
-  const crumb2 = $("#coding-crumb-2");
-  const targetSel = $("#coding-target-select");
-  const repoSel = $("#coding-repo-select");
+  const pop = $("#coding-menu-popover");
   const composer = $("#composer");
   const input = $("#input");
   const repos = loadBridgeRepos();
@@ -4185,55 +4200,176 @@ function renderCodingToggleBar() {
   const isNewProj = savedRepo.startsWith(NEW_PROJECT_PREFIX) && savedRepo.length > NEW_PROJECT_PREFIX.length;
   const activeRepo = isNewProj ? savedRepo : (repos.includes(savedRepo) ? savedRepo : (repos[0] || "EarthCity"));
   const activeTarget = getSelectedCodingTarget();
+  const repoDisp = formatCodingRepoDisplay(activeRepo);
+  const targetDisp = getCodingTargetLabel(activeTarget);
 
-  if (crumb1) crumb1.hidden = !bridgeWorkMode;
-  if (crumb2) crumb2.hidden = !bridgeWorkMode;
-  if (targetSel) {
-    targetSel.value = activeTarget;
-    targetSel.hidden = !bridgeWorkMode;
+  if (!codingMenuDismissBound && wrap) {
+    codingMenuDismissBound = true;
+    document.addEventListener("click", (ev) => {
+      if (!codingMenuOpen) return;
+      if (!wrap.contains(ev.target)) closeCodingMenu();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeCodingMenu();
+    });
   }
-  if (repoSel) {
-    repoSel.innerHTML = "";
-    if (isNewProj) {
-      const newCurrentOpt = document.createElement("option");
-      newCurrentOpt.value = activeRepo;
-      newCurrentOpt.textContent = formatCodingRepoDisplay(activeRepo);
-      repoSel.appendChild(newCurrentOpt);
-    }
-    for (const r of repos) {
-      const opt = document.createElement("option");
-      opt.value = r;
-      opt.textContent = r;
-      repoSel.appendChild(opt);
-    }
-    const newOpt = document.createElement("option");
-    newOpt.value = "__new__";
-    newOpt.textContent = "✨ + 새 프로젝트 만들기…";
-    repoSel.appendChild(newOpt);
-    const addOpt = document.createElement("option");
-    addOpt.value = "__add__";
-    addOpt.textContent = "+ 기존 저장소 추가…";
-    repoSel.appendChild(addOpt);
-    repoSel.value = activeRepo;
-    repoSel.hidden = !bridgeWorkMode;
-  }
+
+  if (wrap) wrap.classList.toggle("is-open", codingMenuOpen);
   if (btn) {
     btn.classList.toggle("is-on", bridgeWorkMode);
-    btn.setAttribute("aria-pressed", String(bridgeWorkMode));
+    btn.setAttribute("aria-expanded", String(codingMenuOpen));
   }
   if (lbl) {
-    lbl.textContent = bridgeWorkMode ? "Coding ON" : "Coding";
+    lbl.textContent = bridgeWorkMode ? `Coding ON · ${repoDisp}` : "Coding";
   }
   if (composer) {
     composer.classList.toggle("is-coding-mode", bridgeWorkMode);
   }
   if (input) {
-    const repoDisp = formatCodingRepoDisplay(activeRepo);
-    const targetDisp = getCodingTargetLabel(activeTarget);
     input.placeholder = bridgeWorkMode
       ? `${targetDisp} · ${repoDisp} 코딩 지시 입력`
       : "지시를 입력하세요 (@이름 · @전체)";
   }
+
+  if (!pop) return;
+  pop.innerHTML = "";
+  pop.hidden = !codingMenuOpen;
+
+  // 1) 코딩 모드 ON / OFF 토글 행
+  const toggleRow = document.createElement("button");
+  toggleRow.type = "button";
+  toggleRow.className = "coding-pop-toggle-row";
+  toggleRow.innerHTML = `
+    <span class="coding-pop-toggle-text">
+      <strong>코딩 모드</strong>
+      <small>${bridgeWorkMode ? "전송 시 코딩 모드로 자동 실행" : "꺼짐 · 일반 대화 모드"}</small>
+    </span>
+    <span class="coding-switch ${bridgeWorkMode ? "is-on" : ""}" aria-hidden="true"><span></span></span>
+  `;
+  toggleRow.addEventListener("click", () => {
+    bridgeWorkMode = !bridgeWorkMode;
+    localStorage.setItem("ai-office-cb-mode", bridgeWorkMode ? "work" : "read");
+    renderCodeBridgeSettings();
+    renderCodingToggleBar();
+    const t = getSelectedCodingTarget();
+    const rDisp = formatCodingRepoDisplay(getSelectedCodingRepo());
+    setStatus(
+      bridgeWorkMode
+        ? (t === "muse_team"
+            ? `🤝 코딩 분업 ON (${rDisp}) — 뮤즈가 Claude·Antigravity 역할을 나눠 계획을 제안해요.`
+            : `💻 코딩 작업모드 ON (${getCodingTargetLabel(t)} · ${rDisp}) — 전용 브랜치에서 바로 작업해요.`)
+        : "코딩 작업모드 OFF — 일반 대화로 돌아왔어요."
+    );
+  });
+  pop.appendChild(toggleRow);
+
+  // 2) 담당 선택 (기본: 뮤즈 분업)
+  const targetSec = document.createElement("div");
+  targetSec.className = "coding-pop-section";
+  targetSec.textContent = "코딩 담당";
+  pop.appendChild(targetSec);
+
+  const targetRow = document.createElement("div");
+  targetRow.className = "coding-pop-targets";
+  for (const t of CODING_TARGETS) {
+    const tBtn = document.createElement("button");
+    tBtn.type = "button";
+    tBtn.className = "coding-pop-chip" + (t === activeTarget ? " is-active" : "");
+    tBtn.textContent = getCodingTargetLabel(t);
+    tBtn.addEventListener("click", () => {
+      localStorage.setItem("ai-office-cb-target", t);
+      if (!bridgeWorkMode) {
+        bridgeWorkMode = true;
+        localStorage.setItem("ai-office-cb-mode", "work");
+        renderCodeBridgeSettings();
+      }
+      renderCodingToggleBar();
+      setStatus(
+        t === "muse_team"
+          ? `🤝 코딩 담당: 뮤즈 분업 (${formatCodingRepoDisplay(getSelectedCodingRepo())})`
+          : `💻 코딩 담당: ${getCodingTargetLabel(t)} (${formatCodingRepoDisplay(getSelectedCodingRepo())})`
+      );
+    });
+    targetRow.appendChild(tBtn);
+  }
+  pop.appendChild(targetRow);
+
+  // 3) 저장소 목록 + 새 프로젝트 만들기
+  const repoSec = document.createElement("div");
+  repoSec.className = "coding-pop-section";
+  repoSec.textContent = "대상 저장소";
+  pop.appendChild(repoSec);
+
+  const repoList = document.createElement("div");
+  repoList.className = "coding-pop-repos";
+  if (isNewProj) {
+    const curNewBtn = document.createElement("button");
+    curNewBtn.type = "button";
+    curNewBtn.className = "coding-pop-repo-item is-active";
+    curNewBtn.innerHTML = `<span>${formatCodingRepoDisplay(activeRepo)}</span><span class="coding-pop-check">✓</span>`;
+    curNewBtn.addEventListener("click", () => closeCodingMenu());
+    repoList.appendChild(curNewBtn);
+  }
+  for (const r of repos) {
+    const rBtn = document.createElement("button");
+    rBtn.type = "button";
+    const isSel = !isNewProj && activeRepo === r;
+    rBtn.className = "coding-pop-repo-item" + (isSel ? " is-active" : "");
+    rBtn.innerHTML = `<span>${r}</span>${isSel ? '<span class="coding-pop-check">✓</span>' : ""}`;
+    rBtn.addEventListener("click", () => {
+      localStorage.setItem("ai-office-cb-repo", r);
+      if (!bridgeWorkMode) {
+        bridgeWorkMode = true;
+        localStorage.setItem("ai-office-cb-mode", "work");
+      }
+      renderCodeBridgeSettings();
+      renderCodingToggleBar();
+      closeCodingMenu();
+      $("#input")?.focus();
+    });
+    repoList.appendChild(rBtn);
+  }
+  pop.appendChild(repoList);
+
+  const footerActions = document.createElement("div");
+  footerActions.className = "coding-pop-actions";
+
+  const newProjBtn = document.createElement("button");
+  newProjBtn.type = "button";
+  newProjBtn.className = "coding-pop-action-btn is-primary";
+  newProjBtn.textContent = "✨ + 새 프로젝트 만들기…";
+  newProjBtn.addEventListener("click", () => {
+    closeCodingMenu();
+    const clean = promptNewProjectName();
+    if (clean) {
+      localStorage.setItem("ai-office-cb-repo", NEW_PROJECT_PREFIX + clean);
+      bridgeWorkMode = true;
+      localStorage.setItem("ai-office-cb-mode", "work");
+      setStatus(`✨ 새 프로젝트 '${clean}' 선택됨 — 지시 후 승인하시면 로컬 git 저장소가 자동 생성됩니다.`);
+      renderCodeBridgeSettings();
+      renderCodingToggleBar();
+      $("#input")?.focus();
+    }
+  });
+  footerActions.appendChild(newProjBtn);
+
+  const addRepoBtn = document.createElement("button");
+  addRepoBtn.type = "button";
+  addRepoBtn.className = "coding-pop-action-btn";
+  addRepoBtn.textContent = "+ 기존 저장소 이름 추가…";
+  addRepoBtn.addEventListener("click", () => {
+    closeCodingMenu();
+    const custom = window.prompt("연결할 로컬 git 저장소 이름을 입력하세요 (예: MyRepo):");
+    if (custom && custom.trim()) {
+      const clean = custom.trim().replace(/\s+/g, "");
+      saveCustomBridgeRepo(clean);
+      localStorage.setItem("ai-office-cb-repo", clean);
+      renderCodeBridgeSettings();
+      renderCodingToggleBar();
+    }
+  });
+  footerActions.appendChild(addRepoBtn);
+  pop.appendChild(footerActions);
 }
 
 document.querySelectorAll('input[name="cb-mode"]').forEach((el) => {
@@ -4262,60 +4398,10 @@ $("#cb-repo-select")?.addEventListener("change", (ev) => {
   renderCodingToggleBar();
 });
 
-$("#coding-toggle-btn")?.addEventListener("click", () => {
-  bridgeWorkMode = !bridgeWorkMode;
-  localStorage.setItem("ai-office-cb-mode", bridgeWorkMode ? "work" : "read");
-  renderCodeBridgeSettings();
-  renderCodingToggleBar();
-  const target = getSelectedCodingTarget();
-  const repoDisp = formatCodingRepoDisplay(getSelectedCodingRepo());
-  setStatus(
-    bridgeWorkMode
-      ? (target === "muse_team"
-          ? `🤝 코딩 분업 ON (${repoDisp}) — 뮤즈가 Claude·Antigravity 역할을 나눠 계획을 제안해요.`
-          : `💻 코딩 작업모드 ON (${getCodingTargetLabel(target)} · ${repoDisp}) — 전용 브랜치에서 바로 작업해요.`)
-      : "코딩 작업모드 OFF — 일반 대화로 돌아왔어요."
-  );
-  $("#input")?.focus();
-});
-
-$("#coding-target-select")?.addEventListener("change", (ev) => {
-  const next = CODING_TARGETS.includes(ev.target.value) ? ev.target.value : "muse_team";
-  localStorage.setItem("ai-office-cb-target", next);
-  renderCodingToggleBar();
-  const repoDisp = formatCodingRepoDisplay(getSelectedCodingRepo());
-  setStatus(
-    next === "muse_team"
-      ? `🤝 코딩 담당: 뮤즈 분업 (${repoDisp}) — Claude + Antigravity 역할 분배 후 승인 실행`
-      : `💻 코딩 담당: ${getCodingTargetLabel(next)} (${repoDisp})`
-  );
-});
-
-$("#coding-repo-select")?.addEventListener("change", (ev) => {
-  const sel = ev.target;
-  if (sel.value === "__new__") {
-    const clean = promptNewProjectName();
-    if (clean) {
-      localStorage.setItem("ai-office-cb-repo", NEW_PROJECT_PREFIX + clean);
-      setStatus(`✨ 새 프로젝트 '${clean}' 선택됨 — 지시 후 승인하시면 로컬 git 저장소가 자동 생성됩니다.`);
-    }
-    renderCodeBridgeSettings();
-    renderCodingToggleBar();
-    return;
-  }
-  if (sel.value === "__add__") {
-    const custom = window.prompt("연결할 로컬 git 저장소 이름을 입력하세요 (예: MyRepo):");
-    if (custom && custom.trim()) {
-      const clean = custom.trim().replace(/\s+/g, "");
-      saveCustomBridgeRepo(clean);
-      localStorage.setItem("ai-office-cb-repo", clean);
-    }
-    renderCodeBridgeSettings();
-    renderCodingToggleBar();
-    return;
-  }
-  localStorage.setItem("ai-office-cb-repo", sel.value);
-  renderCodeBridgeSettings();
+$("#coding-toggle-btn")?.addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  closeModelMenu();
+  codingMenuOpen = !codingMenuOpen;
   renderCodingToggleBar();
 });
 
