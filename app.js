@@ -975,6 +975,7 @@ function renderAgentStatus(data) {
       btn.type = "button";
       btn.className = `model-menu-item ${item.cls}`;
       btn.setAttribute("role", "menuitem");
+      btn.appendChild(createAgentBadge(item.name, "agent-badge-xs"));
       const dot = document.createElement("span");
       dot.className = "agent-status-dot";
       if (item.cls === "is-ok") dot.style.background = "var(--success, #22c55e)";

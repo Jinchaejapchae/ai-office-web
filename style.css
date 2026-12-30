@@ -389,7 +389,8 @@ button, input, textarea {
 .agent-badge:hover,
 .activity-avatars .agent-badge,
 .msg.pending .agent-badge,
-.agent-status-chip.is-busy .agent-badge {
+.agent-status-chip.is-busy .agent-badge,
+.model-menu-wrap.is-open .model-menu-item:not(.is-off) .agent-badge {
   will-change: transform;
 }
 .agent-badge:hover {
@@ -409,36 +410,46 @@ button, input, textarea {
 .gate-avatars .agent-badge:nth-child(4),
 .brand-stack .agent-badge:nth-child(4) { animation-delay: 1.05s; }
 
-/* 작업·답변 중 비서별 시그니처 이모티콘 애니메이션 */
+/* 작업·답변 중 및 모델 팝오버 내 비서별 시그니처 이모티콘 애니메이션 */
+.activity-avatars .agent-badge,
+.msg.pending .agent-badge,
+.agent-status-chip.is-busy .agent-badge,
+.model-menu-wrap.is-open .model-menu-item:not(.is-off) .agent-badge {
+  animation: avatarBusyBounce 1.15s ease-in-out infinite;
+}
 .activity-avatars .agent-badge,
 .msg.pending .agent-badge,
 .agent-status-chip.is-busy .agent-badge {
-  animation: avatarBusyBounce 1.15s ease-in-out infinite;
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .activity-avatars .agent-badge.badge-muse,
 .msg.pending .agent-badge.badge-muse,
-.agent-status-chip.is-busy .agent-badge.badge-muse {
+.agent-status-chip.is-busy .agent-badge.badge-muse,
+.model-menu-wrap.is-open .model-menu-item:not(.is-off) .agent-badge.badge-muse {
   animation: avatarMuseBounce 1.1s ease-in-out infinite;
 }
 .activity-avatars .agent-badge.badge-gemini,
 .msg.pending .agent-badge.badge-gemini,
-.agent-status-chip.is-busy .agent-badge.badge-gemini {
+.agent-status-chip.is-busy .agent-badge.badge-gemini,
+.model-menu-wrap.is-open .model-menu-item:not(.is-off) .agent-badge.badge-gemini {
   animation: avatarGeminiSparkle 1.55s ease-in-out infinite;
 }
 .activity-avatars .agent-badge.badge-claude,
 .msg.pending .agent-badge.badge-claude,
-.agent-status-chip.is-busy .agent-badge.badge-claude {
+.agent-status-chip.is-busy .agent-badge.badge-claude,
+.model-menu-wrap.is-open .model-menu-item:not(.is-off) .agent-badge.badge-claude {
   animation: avatarClaudeWiggle 1.8s ease-in-out infinite;
 }
 .activity-avatars .agent-badge.badge-antigravity,
 .msg.pending .agent-badge.badge-antigravity,
-.agent-status-chip.is-busy .agent-badge.badge-antigravity {
+.agent-status-chip.is-busy .agent-badge.badge-antigravity,
+.model-menu-wrap.is-open .model-menu-item:not(.is-off) .agent-badge.badge-antigravity {
   animation: avatarAgyFloat 1.5s ease-in-out infinite;
 }
 .activity-avatars .agent-badge.badge-gpt img,
 .msg.pending .agent-badge.badge-gpt img,
-.agent-status-chip.is-busy .agent-badge.badge-gpt img {
+.agent-status-chip.is-busy .agent-badge.badge-gpt img,
+.model-menu-wrap.is-open .model-menu-item:not(.is-off) .agent-badge.badge-gpt img {
   animation: avatarGptSpin 3.2s linear infinite;
 }
 
