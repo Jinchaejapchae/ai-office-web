@@ -3987,7 +3987,8 @@ async function sendQuickBridgeAction(agentSource, command, toastText) {
   }
 }
 
-const CODING_SHORT_CONTROL_RE = /^(?:(?:@\S+\s+)*(?:승인(?:해|해줘|합니다)?|진행(?:해|해줘)?|실행(?:해|해줘)?|올려(?:줘|주세요)?|푸시(?:해|해줘)?|머지(?:해|해줘)?|병합(?:해|해줘)?|취소(?:해|해줘)?|중단(?:해)?|유지(?:해|해줘)?|응|어|ㅇㅇ|ㅇㅋ|오케이|좋아|ok|okay|yes|no|go|approve|push|pr|merge|cancel|stop|keep))[!.~?\s]*$/i;
+// 승인·취소·PR·머지 같은 짧은 답은 [작업]을 붙이지 않는다. worker/claude_bridge.py와 local_task_runner.py의 답 목록과 같아야 한다.
+const CODING_SHORT_CONTROL_RE = /^(?:(?:@\S+\s+)*(?:승인(?:해|해줘|합니다|할게)?|진행(?:해|해줘|하세요|하자)?|실행(?:해|해줘)?|허용(?:해|해줘|할게)?|바로\s*(?:실행|진행|해줘|고쳐줘)|해줘|고쳐줘|수정해줘|그렇게\s*해|올려(?:줘|주세요)?|푸시(?:해|해줘)?|pr\s*(?:올려|올려줘|올리기|생성|만들어|만들어줘)|올리고\s*머지(?:해|해줘)?|푸시하고\s*머지(?:해|해줘)?|pr\s*올리고\s*머지(?:해|해줘)?|push\s*(?:and|&)\s*merge|머지(?:해|해줘|합니다)?|pr\s*머지(?:해|해줘)?|병합(?:해|해줘)?|취소(?:해|해줘|합니다)?|중단(?:해)?|중지|그만|아니(?:요)?|안\s*(?:할게|해)|하지\s*마|유지(?:해|해줘)?|로컬\s*유지|나중에|닫기|그냥\s*둬|놔둬|응|어|ㅇㅇ|ㅇㅋ|오케이|좋아|ok|okay|yes|y|n|no|go|proceed|run|allow|approve|approved|push|pr|merge|cancel|stop|abort|keep|later))[!.~?\s]*$/i;
 const CODING_ALREADY_TAGGED_RE = /(?:^|\s)(?:\[작업\]|\[task\]|\[코딩\]|\/작업|\/work|\/코딩|\/coding|\/code|작업모드\s*:|코딩모드\s*:)(?:\s|$)/i;
 
 function getSelectedCodingRepo() {

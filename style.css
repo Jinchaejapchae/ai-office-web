@@ -382,8 +382,14 @@ button, input, textarea {
 .agent-badge-lg { width: 46px; height: 46px; }
 
 /* ------------------------------------------------------------------ 비서 아바타 이모티콘 모션 */
+/* will-change는 움직일 때만: 대화마다 있는 아바타 전부에 걸면 메시지 수만큼 GPU 층이 생겨 긴 대화에서 스크롤이 무거워진다 */
 .agent-badge {
   transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
+}
+.agent-badge:hover,
+.activity-avatars .agent-badge,
+.msg.pending .agent-badge,
+.agent-status-chip.is-busy .agent-badge {
   will-change: transform;
 }
 .agent-badge:hover {
