@@ -890,41 +890,135 @@ function fmtCountdown(resetAt) {
   return `약 ${Math.round(hours / 24)}일 후 초기화`;
 }
 
+let modelMenuOpen = false;
+let modelMenuDismissBound = false;
+
+function closeModelMenu() {
+  if (!modelMenuOpen) return;
+  modelMenuOpen = false;
+  const wrap = $("#agent-status-bar .model-menu-wrap");
+  const pop = $("#agent-status-bar .model-menu-popover");
+  const trig = $("#agent-status-bar .model-menu-trigger");
+  if (wrap) wrap.classList.remove("is-open");
+  if (pop) pop.hidden = true;
+  if (trig) trig.setAttribute("aria-expanded", "false");
+}
+
 function renderAgentStatus(data) {
   if (data) lastStatusData = data;
   const bar = $("#agent-status-bar");
   if (!bar) return;
-  const agents = visibleStatusAgents(lastStatusData);
-  bar.innerHTML = "";
-  for (const name of agents) {
-    const { label, cls } = agentStatusSummary(name, lastStatusData);
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = `agent-status-chip ${cls}`;
-    const dot = document.createElement("span");
-    dot.className = "agent-status-dot";
-    dot.setAttribute("aria-hidden", "true");
-    chip.appendChild(dot);
-    const mainTxt = document.createElement("span");
-    mainTxt.textContent = cls === "is-ok" ? `${NAMES[name] || name}` : `${NAMES[name] || name} · ${label}`;
-    chip.title = (cls === "is-ok" || cls === "is-busy")
-      ? `${NAMES[name] || name} · ${label} (탭해서 @멘션 입력)`
-      : `${NAMES[name] || name} · ${label} (탭해서 연결 설정 열기)`;
-    chip.appendChild(mainTxt);
-    if (cls === "is-off") {
-      const loginTag = document.createElement("span");
-      loginTag.className = "agent-chip-login";
-      loginTag.textContent = "연결";
-      loginTag.title = `${NAMES[name] || name} 로그인 · 연결 설정 열기`;
-      loginTag.addEventListener("click", (e) => {
-        e.stopPropagation();
-        promptAgentConnectRequest(name);
-      });
-      chip.appendChild(loginTag);
-    }
-    chip.addEventListener("click", () => insertAgentMention(name));
-    bar.appendChild(chip);
+  if (!modelMenuDismissBound) {
+    modelMenuDismissBound = true;
+    document.addEventListener("click", (ev) => {
+      if (!modelMenuOpen) return;
+      if (!bar.contains(ev.target)) closeModelMenu();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeModelMenu();
+    });
   }
+  const agents = visibleStatusAgents(lastStatusData);
+  const connected = [];
+  const offline = [];
+  let anyBusy = false;
+  for (const name of agents) {
+    const summary = agentStatusSummary(name, lastStatusData);
+    if (summary.cls === "is-busy") anyBusy = true;
+    if (summary.cls === "is-ok" || summary.cls === "is-busy") {
+      connected.push({ name, ...summary });
+    } else {
+      offline.push({ name, ...summary });
+    }
+  }
+
+  bar.innerHTML = "";
+  const wrap = document.createElement("div");
+  wrap.className = "model-menu-wrap" + (modelMenuOpen ? " is-open" : "");
+
+  const trig = document.createElement("button");
+  trig.type = "button";
+  trig.className = "model-menu-trigger" + (anyBusy ? " is-busy" : "");
+  trig.setAttribute("aria-haspopup", "menu");
+  trig.setAttribute("aria-expanded", String(modelMenuOpen));
+  trig.title = "연결된 모델 보기 · 클릭해서 @멘션 또는 연결 설정";
+
+  const trigDot = document.createElement("span");
+  trigDot.className = "agent-status-dot";
+  if (anyBusy) trigDot.style.background = "var(--warning, #f59e0b)";
+  else if (connected.length > 0) trigDot.style.background = "var(--success, #22c55e)";
+  trig.appendChild(trigDot);
+
+  const trigLabel = document.createElement("span");
+  trigLabel.textContent = connected.length > 0 ? `모델 ${connected.length}` : "모델";
+  trig.appendChild(trigLabel);
+
+  const trigArrow = document.createElement("span");
+  trigArrow.className = "model-menu-arrow";
+  trigArrow.setAttribute("aria-hidden", "true");
+  trigArrow.textContent = "›";
+  trig.appendChild(trigArrow);
+
+  const pop = document.createElement("div");
+  pop.className = "model-menu-popover";
+  pop.setAttribute("role", "menu");
+  pop.hidden = !modelMenuOpen;
+
+  const appendGroup = (title, list) => {
+    if (!list.length) return;
+    const sec = document.createElement("div");
+    sec.className = "model-menu-section";
+    sec.textContent = title;
+    pop.appendChild(sec);
+    for (const item of list) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `model-menu-item ${item.cls}`;
+      btn.setAttribute("role", "menuitem");
+      const dot = document.createElement("span");
+      dot.className = "agent-status-dot";
+      if (item.cls === "is-ok") dot.style.background = "var(--success, #22c55e)";
+      else if (item.cls === "is-busy") dot.style.background = "var(--warning, #f59e0b)";
+      btn.appendChild(dot);
+      const nm = document.createElement("span");
+      nm.textContent = NAMES[item.name] || item.name;
+      btn.appendChild(nm);
+      const meta = document.createElement("span");
+      meta.className = "model-menu-item-meta";
+      meta.textContent = item.cls === "is-ok" ? "@멘션" : (item.cls === "is-off" ? "연결" : item.label);
+      btn.appendChild(meta);
+      btn.addEventListener("click", () => {
+        closeModelMenu();
+        if (item.cls === "is-off") {
+          promptAgentConnectRequest(item.name);
+        } else {
+          insertAgentMention(item.name);
+        }
+      });
+      pop.appendChild(btn);
+    }
+  };
+
+  appendGroup("연결된 모델", connected);
+  appendGroup("미연결 모델", offline);
+  if (!connected.length && !offline.length) {
+    const empty = document.createElement("div");
+    empty.className = "model-menu-section";
+    empty.textContent = "표시할 모델 없음";
+    pop.appendChild(empty);
+  }
+
+  trig.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    modelMenuOpen = !modelMenuOpen;
+    wrap.classList.toggle("is-open", modelMenuOpen);
+    pop.hidden = !modelMenuOpen;
+    trig.setAttribute("aria-expanded", String(modelMenuOpen));
+  });
+
+  wrap.appendChild(trig);
+  wrap.appendChild(pop);
+  bar.appendChild(wrap);
   bar.hidden = false;
 
   const notice = $("#operator-notice");
@@ -4079,6 +4173,8 @@ function formatOutgoingCodingMessage(rawMessage) {
 function renderCodingToggleBar() {
   const btn = $("#coding-toggle-btn");
   const lbl = $("#coding-toggle-label");
+  const crumb1 = $("#coding-crumb-1");
+  const crumb2 = $("#coding-crumb-2");
   const targetSel = $("#coding-target-select");
   const repoSel = $("#coding-repo-select");
   const composer = $("#composer");
@@ -4089,6 +4185,8 @@ function renderCodingToggleBar() {
   const activeRepo = isNewProj ? savedRepo : (repos.includes(savedRepo) ? savedRepo : (repos[0] || "EarthCity"));
   const activeTarget = getSelectedCodingTarget();
 
+  if (crumb1) crumb1.hidden = !bridgeWorkMode;
+  if (crumb2) crumb2.hidden = !bridgeWorkMode;
   if (targetSel) {
     targetSel.value = activeTarget;
     targetSel.hidden = !bridgeWorkMode;
@@ -4132,7 +4230,7 @@ function renderCodingToggleBar() {
     const repoDisp = formatCodingRepoDisplay(activeRepo);
     const targetDisp = getCodingTargetLabel(activeTarget);
     input.placeholder = bridgeWorkMode
-      ? `${targetDisp} · ${repoDisp} — 코딩 지시를 입력하세요 (끄려면 Coding 클릭)`
+      ? `${targetDisp} · ${repoDisp} 코딩 지시 입력`
       : "지시를 입력하세요 (@이름 · @전체)";
   }
 }
