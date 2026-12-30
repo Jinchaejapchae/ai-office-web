@@ -621,7 +621,26 @@ async function loadOlderMessages() {
   }
 }
 
+// 비서마다 가장 최근 승인 카드만 버튼이 살아 있다. 워커는 대화마다 대기 작업을 하나만 들고 있어서
+// 예전 카드의 버튼이 새 요청을 승인해 버리지 않게 한다. 카드는 만료 없이 결정할 때까지 남는다.
+const APPROVAL_MARKERS = ["로컬 작업 승인 대기", "PR 올리기 대기", "PR 머지 대기"];
+let latestApprovalBySource = new Map();
+function hasApprovalMarker(text) {
+  const t = String(text || "");
+  return APPROVAL_MARKERS.some((m) => t.includes(m));
+}
+function computeLatestApprovals(items) {
+  const latest = new Map();
+  for (const it of items || []) {
+    if ((it.source === "claude" || it.source === "antigravity") && hasApprovalMarker(it.reply)) {
+      latest.set(it.source, it.id);
+    }
+  }
+  return latest;
+}
+
 function syncFeedNodes(feed, items) {
+  latestApprovalBySource = computeLatestApprovals(items);
   const wanted = [];
   const used = new Set();
   if (feedHasMore) {
@@ -645,7 +664,8 @@ function syncFeedNodes(feed, items) {
     const key = `item:${item.kind || ""}:${item.id ?? `i${idx}`}`;
     const original = item.reply_to ? itemsById.get(item.reply_to) : null;
     const sig = JSON.stringify(item) + (original && !item.reply_quote
-      ? "|" + (original.message || original.reply || "") : "");
+      ? "|" + (original.message || original.reply || "") : "")
+      + (latestApprovalBySource.get(item.source) === item.id ? "|approval-live" : "");
     let entry = feedNodes.get(key);
     const isNew = !entry;
     const wasPending = !!(entry && entry.wasPending);
@@ -1281,7 +1301,14 @@ function bubble(source, text, item, pending = false) {
       };
     }
     const doneLabel = cfg && item.id != null ? loadApprovalDone()[String(item.id)] : null;
-    if (cfg && doneLabel) {
+    const superseded = cfg && !doneLabel && latestApprovalBySource.has(source)
+      && latestApprovalBySource.get(source) !== item.id;
+    if (superseded) {
+      const oldRow = document.createElement("div");
+      oldRow.className = "approval-action-row approval-done";
+      oldRow.textContent = "더 새 승인 요청이 아래에 있어요";
+      body.appendChild(oldRow);
+    } else if (cfg && doneLabel) {
       const doneRow = document.createElement("div");
       doneRow.className = "approval-action-row approval-done";
       doneRow.textContent = `✓ ${doneLabel} 보냄`;
