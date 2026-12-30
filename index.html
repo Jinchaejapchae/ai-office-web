@@ -156,10 +156,15 @@
         <div class="composer-tools-row">
           <div id="agent-status-bar" aria-label="비서 연결 상태 및 빠른 호출" hidden></div>
           <div class="coding-toggle-group" aria-label="코딩 작업모드">
-            <button type="button" id="coding-toggle-btn" class="coding-toggle-btn" aria-pressed="false" title="켜면 메시지 전송 시 선택한 저장소의 코딩 작업모드([작업])로 자동 실행됩니다">
+            <button type="button" id="coding-toggle-btn" class="coding-toggle-btn" aria-pressed="false" title="켜면 메시지 전송 시 뮤즈 분업 또는 선택한 비서로 코딩 모드가 자동 실행됩니다">
               <span class="coding-dot" aria-hidden="true"></span>
               <span id="coding-toggle-label">Coding</span>
             </button>
+            <select id="coding-target-select" class="coding-target-select" aria-label="코딩 담당 선택" hidden>
+              <option value="muse_team">🤝 뮤즈 분업</option>
+              <option value="claude">Claude</option>
+              <option value="antigravity">Antigravity</option>
+            </select>
             <select id="coding-repo-select" class="coding-repo-select" aria-label="코딩 대상 저장소" hidden></select>
           </div>
         </div>

@@ -3989,15 +3989,59 @@ async function sendQuickBridgeAction(agentSource, command, toastText) {
 
 // 승인·취소·PR·머지 같은 짧은 답은 [작업]을 붙이지 않는다. worker/claude_bridge.py와 local_task_runner.py의 답 목록과 같아야 한다.
 const CODING_SHORT_CONTROL_RE = /^(?:(?:@\S+\s+)*(?:승인(?:해|해줘|합니다|할게)?|진행(?:해|해줘|하세요|하자)?|실행(?:해|해줘)?|허용(?:해|해줘|할게)?|바로\s*(?:실행|진행|해줘|고쳐줘)|해줘|고쳐줘|수정해줘|그렇게\s*해|올려(?:줘|주세요)?|푸시(?:해|해줘)?|pr\s*(?:올려|올려줘|올리기|생성|만들어|만들어줘)|올리고\s*머지(?:해|해줘)?|푸시하고\s*머지(?:해|해줘)?|pr\s*올리고\s*머지(?:해|해줘)?|push\s*(?:and|&)\s*merge|머지(?:해|해줘|합니다)?|pr\s*머지(?:해|해줘)?|병합(?:해|해줘)?|취소(?:해|해줘|합니다)?|중단(?:해)?|중지|그만|아니(?:요)?|안\s*(?:할게|해)|하지\s*마|유지(?:해|해줘)?|로컬\s*유지|나중에|닫기|그냥\s*둬|놔둬|응|어|ㅇㅇ|ㅇㅋ|오케이|좋아|ok|okay|yes|y|n|no|go|proceed|run|allow|approve|approved|push|pr|merge|cancel|stop|abort|keep|later))[!.~?\s]*$/i;
-const CODING_ALREADY_TAGGED_RE = /(?:^|\s)(?:\[작업\]|\[task\]|\[코딩\]|\/작업|\/work|\/코딩|\/coding|\/code|작업모드\s*:|코딩모드\s*:)(?:\s|$)/i;
+const CODING_ALREADY_TAGGED_RE = /(?:^|\s)(?:\[작업\]|\[task\]|\[코딩\]|\[코딩분업\]|\[분업코딩\]|\[coding-team\]|\/작업|\/work|\/코딩|\/coding|\/code|작업모드\s*:|코딩모드\s*:)(?:\s|$)/i;
+const NEW_PROJECT_PREFIX = "new:";
+const SAFE_NEW_PROJECT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const CODING_TARGETS = ["muse_team", "claude", "antigravity"];
+
+function getSelectedCodingTarget() {
+  const saved = (localStorage.getItem("ai-office-cb-target") || "muse_team").trim();
+  return CODING_TARGETS.includes(saved) ? saved : "muse_team";
+}
+
+function getCodingTargetLabel(target) {
+  if (target === "claude") return "Claude";
+  if (target === "antigravity") return "Antigravity";
+  return "🤝 뮤즈 분업";
+}
 
 function getSelectedCodingRepo() {
   const inlineSel = $("#coding-repo-select");
   const settingsSel = $("#cb-repo-select");
-  const candidate = (inlineSel && inlineSel.value && inlineSel.value !== "__add__")
+  const skip = (v) => !v || v === "__add__" || v === "__new__";
+  const candidate = (inlineSel && !skip(inlineSel.value))
     ? inlineSel.value
-    : (settingsSel && settingsSel.value && settingsSel.value !== "__add__" ? settingsSel.value : (localStorage.getItem("ai-office-cb-repo") || "EarthCity"));
+    : (settingsSel && !skip(settingsSel.value) ? settingsSel.value : (localStorage.getItem("ai-office-cb-repo") || "EarthCity"));
   return String(candidate || "").trim();
+}
+
+function formatCodingRepoDisplay(repoValue) {
+  if (repoValue && repoValue.startsWith(NEW_PROJECT_PREFIX)) {
+    return `✨ 새: ${repoValue.slice(NEW_PROJECT_PREFIX.length)}`;
+  }
+  return repoValue || "기본 저장소";
+}
+
+function formatCodingRepoTag(repoValue) {
+  if (!repoValue) return "";
+  if (repoValue.startsWith(NEW_PROJECT_PREFIX)) {
+    const name = repoValue.slice(NEW_PROJECT_PREFIX.length).trim();
+    return name ? `[새프로젝트:${name}]` : "";
+  }
+  return repoValue;
+}
+
+function promptNewProjectName() {
+  const raw = window.prompt(
+    "새로 만들 로컬 프로젝트 이름을 입력하세요 (영문·숫자·-·_, 예: my-memo-app):\n승인 후 자동으로 폴더와 git 저장소를 생성합니다."
+  );
+  if (!raw || !raw.trim()) return null;
+  const clean = raw.trim();
+  if (!SAFE_NEW_PROJECT_RE.test(clean) || clean.includes("..")) {
+    setStatus("새 프로젝트 이름은 영문·숫자로 시작하고 영문·숫자·-·_·.만 1~64자로 입력해 주세요.");
+    return null;
+  }
+  return clean;
 }
 
 function formatOutgoingCodingMessage(rawMessage) {
@@ -4006,39 +4050,70 @@ function formatOutgoingCodingMessage(rawMessage) {
   if (CODING_ALREADY_TAGGED_RE.test(trimmed) || CODING_SHORT_CONTROL_RE.test(trimmed)) {
     return trimmed;
   }
-  const repo = getSelectedCodingRepo();
-  const tag = repo ? `[작업] ${repo}` : "[작업]";
+  const repoTag = formatCodingRepoTag(getSelectedCodingRepo());
+  const target = getSelectedCodingTarget();
+  const workTag = repoTag ? `[작업] ${repoTag}` : "[작업]";
+  const divTag = repoTag ? `[코딩분업] ${repoTag}` : "[코딩분업]";
+
   const mentionMatch = trimmed.match(/^(@\S+)\s+([\s\S]*)$/);
   if (mentionMatch) {
-    return `${mentionMatch[1]} ${tag} ${mentionMatch[2].trim()}`;
+    const who = mentionMatch[1];
+    const body = mentionMatch[2].trim();
+    if (/^@(?:뮤즈|muse)$/i.test(who)) {
+      return `${who} ${divTag} ${body}`;
+    }
+    return `${who} ${workTag} ${body}`;
   }
   if (mode === "one-on-one" && (oneOnOneTarget === "claude" || oneOnOneTarget === "antigravity")) {
-    return `${tag} ${trimmed}`;
+    return `${workTag} ${trimmed}`;
   }
-  return `@Claude ${tag} ${trimmed}`;
+  if (target === "claude") {
+    return `@Claude ${workTag} ${trimmed}`;
+  }
+  if (target === "antigravity") {
+    return `@Antigravity ${workTag} ${trimmed}`;
+  }
+  return `@뮤즈 ${divTag} ${trimmed}`;
 }
 
 function renderCodingToggleBar() {
   const btn = $("#coding-toggle-btn");
   const lbl = $("#coding-toggle-label");
+  const targetSel = $("#coding-target-select");
   const repoSel = $("#coding-repo-select");
   const composer = $("#composer");
   const input = $("#input");
   const repos = loadBridgeRepos();
   const savedRepo = localStorage.getItem("ai-office-cb-repo") || "EarthCity";
-  const activeRepo = repos.includes(savedRepo) ? savedRepo : (repos[0] || "EarthCity");
+  const isNewProj = savedRepo.startsWith(NEW_PROJECT_PREFIX) && savedRepo.length > NEW_PROJECT_PREFIX.length;
+  const activeRepo = isNewProj ? savedRepo : (repos.includes(savedRepo) ? savedRepo : (repos[0] || "EarthCity"));
+  const activeTarget = getSelectedCodingTarget();
 
+  if (targetSel) {
+    targetSel.value = activeTarget;
+    targetSel.hidden = !bridgeWorkMode;
+  }
   if (repoSel) {
     repoSel.innerHTML = "";
+    if (isNewProj) {
+      const newCurrentOpt = document.createElement("option");
+      newCurrentOpt.value = activeRepo;
+      newCurrentOpt.textContent = formatCodingRepoDisplay(activeRepo);
+      repoSel.appendChild(newCurrentOpt);
+    }
     for (const r of repos) {
       const opt = document.createElement("option");
       opt.value = r;
       opt.textContent = r;
       repoSel.appendChild(opt);
     }
+    const newOpt = document.createElement("option");
+    newOpt.value = "__new__";
+    newOpt.textContent = "✨ + 새 프로젝트 만들기…";
+    repoSel.appendChild(newOpt);
     const addOpt = document.createElement("option");
     addOpt.value = "__add__";
-    addOpt.textContent = "+ 저장소 추가…";
+    addOpt.textContent = "+ 기존 저장소 추가…";
     repoSel.appendChild(addOpt);
     repoSel.value = activeRepo;
     repoSel.hidden = !bridgeWorkMode;
@@ -4054,8 +4129,10 @@ function renderCodingToggleBar() {
     composer.classList.toggle("is-coding-mode", bridgeWorkMode);
   }
   if (input) {
+    const repoDisp = formatCodingRepoDisplay(activeRepo);
+    const targetDisp = getCodingTargetLabel(activeTarget);
     input.placeholder = bridgeWorkMode
-      ? `코딩 지시를 입력하세요 (${activeRepo} 전용 브랜치 · 끄려면 Coding 버튼 클릭)`
+      ? `${targetDisp} · ${repoDisp} — 코딩 지시를 입력하세요 (끄려면 Coding 클릭)`
       : "지시를 입력하세요 (@이름 · @전체)";
   }
 }
@@ -4091,16 +4168,42 @@ $("#coding-toggle-btn")?.addEventListener("click", () => {
   localStorage.setItem("ai-office-cb-mode", bridgeWorkMode ? "work" : "read");
   renderCodeBridgeSettings();
   renderCodingToggleBar();
+  const target = getSelectedCodingTarget();
+  const repoDisp = formatCodingRepoDisplay(getSelectedCodingRepo());
   setStatus(
     bridgeWorkMode
-      ? `💻 코딩 작업모드 ON (${getSelectedCodingRepo()}) — 메시지를 보내면 전용 브랜치에서 바로 작업해요.`
+      ? (target === "muse_team"
+          ? `🤝 코딩 분업 ON (${repoDisp}) — 뮤즈가 Claude·Antigravity 역할을 나눠 계획을 제안해요.`
+          : `💻 코딩 작업모드 ON (${getCodingTargetLabel(target)} · ${repoDisp}) — 전용 브랜치에서 바로 작업해요.`)
       : "코딩 작업모드 OFF — 일반 대화로 돌아왔어요."
   );
   $("#input")?.focus();
 });
 
+$("#coding-target-select")?.addEventListener("change", (ev) => {
+  const next = CODING_TARGETS.includes(ev.target.value) ? ev.target.value : "muse_team";
+  localStorage.setItem("ai-office-cb-target", next);
+  renderCodingToggleBar();
+  const repoDisp = formatCodingRepoDisplay(getSelectedCodingRepo());
+  setStatus(
+    next === "muse_team"
+      ? `🤝 코딩 담당: 뮤즈 분업 (${repoDisp}) — Claude + Antigravity 역할 분배 후 승인 실행`
+      : `💻 코딩 담당: ${getCodingTargetLabel(next)} (${repoDisp})`
+  );
+});
+
 $("#coding-repo-select")?.addEventListener("change", (ev) => {
   const sel = ev.target;
+  if (sel.value === "__new__") {
+    const clean = promptNewProjectName();
+    if (clean) {
+      localStorage.setItem("ai-office-cb-repo", NEW_PROJECT_PREFIX + clean);
+      setStatus(`✨ 새 프로젝트 '${clean}' 선택됨 — 지시 후 승인하시면 로컬 git 저장소가 자동 생성됩니다.`);
+    }
+    renderCodeBridgeSettings();
+    renderCodingToggleBar();
+    return;
+  }
   if (sel.value === "__add__") {
     const custom = window.prompt("연결할 로컬 git 저장소 이름을 입력하세요 (예: MyRepo):");
     if (custom && custom.trim()) {

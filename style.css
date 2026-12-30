@@ -1541,6 +1541,7 @@ button, input, textarea {
   background: #4ade80;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
 }
+.coding-target-select,
 .coding-repo-select {
   height: 26px;
   padding: 0 8px;
@@ -1552,6 +1553,9 @@ button, input, textarea {
   font-weight: 650;
   cursor: pointer;
   max-width: 150px;
+}
+.coding-target-select {
+  max-width: 125px;
 }
 
 #composer {
