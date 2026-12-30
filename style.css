@@ -4473,3 +4473,9 @@ html, body {
   height: 36px;
 }
 
+
+/* 승인 카드에 이미 답한 뒤 */
+.approval-action-row.approval-done {
+  font-size: 0.85em;
+  color: var(--text-muted);
+}
