@@ -381,6 +381,103 @@ button, input, textarea {
 .agent-badge-md { width: 28px; height: 28px; }
 .agent-badge-lg { width: 46px; height: 46px; }
 
+/* ------------------------------------------------------------------ 비서 아바타 이모티콘 모션 */
+.agent-badge {
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
+  will-change: transform;
+}
+.agent-badge:hover {
+  transform: scale(1.13) rotate(-6deg);
+}
+.msg .agent-badge {
+  animation: avatarArrivalPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.gate-avatars .agent-badge,
+.brand-stack .agent-badge {
+  animation: avatarIdleBob 3.4s ease-in-out infinite;
+}
+.gate-avatars .agent-badge:nth-child(2),
+.brand-stack .agent-badge:nth-child(2) { animation-delay: 0.35s; }
+.gate-avatars .agent-badge:nth-child(3),
+.brand-stack .agent-badge:nth-child(3) { animation-delay: 0.70s; }
+.gate-avatars .agent-badge:nth-child(4),
+.brand-stack .agent-badge:nth-child(4) { animation-delay: 1.05s; }
+
+/* 작업·답변 중 비서별 시그니처 이모티콘 애니메이션 */
+.activity-avatars .agent-badge,
+.msg.pending .agent-badge,
+.agent-status-chip.is-busy .agent-badge {
+  animation: avatarBusyBounce 1.15s ease-in-out infinite;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.activity-avatars .agent-badge.badge-muse,
+.msg.pending .agent-badge.badge-muse,
+.agent-status-chip.is-busy .agent-badge.badge-muse {
+  animation: avatarMuseBounce 1.1s ease-in-out infinite;
+}
+.activity-avatars .agent-badge.badge-gemini,
+.msg.pending .agent-badge.badge-gemini,
+.agent-status-chip.is-busy .agent-badge.badge-gemini {
+  animation: avatarGeminiSparkle 1.55s ease-in-out infinite;
+}
+.activity-avatars .agent-badge.badge-claude,
+.msg.pending .agent-badge.badge-claude,
+.agent-status-chip.is-busy .agent-badge.badge-claude {
+  animation: avatarClaudeWiggle 1.8s ease-in-out infinite;
+}
+.activity-avatars .agent-badge.badge-antigravity,
+.msg.pending .agent-badge.badge-antigravity,
+.agent-status-chip.is-busy .agent-badge.badge-antigravity {
+  animation: avatarAgyFloat 1.5s ease-in-out infinite;
+}
+.activity-avatars .agent-badge.badge-gpt img,
+.msg.pending .agent-badge.badge-gpt img,
+.agent-status-chip.is-busy .agent-badge.badge-gpt img {
+  animation: avatarGptSpin 3.2s linear infinite;
+}
+
+@keyframes avatarArrivalPop {
+  0% { transform: scale(0.65) rotate(-10deg); opacity: 0; }
+  65% { transform: scale(1.12) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+@keyframes avatarIdleBob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-2.5px) rotate(2.5deg); }
+}
+@keyframes avatarBusyBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-3.5px) scale(1.08); }
+}
+@keyframes avatarMuseBounce {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1, 1); }
+  30% { transform: translateY(-4px) rotate(-7deg) scale(0.96, 1.07); }
+  65% { transform: translateY(-2px) rotate(7deg) scale(1.06, 0.96); }
+}
+@keyframes avatarGeminiSparkle {
+  0%, 100% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+  50% { transform: scale(1.12) rotate(15deg); filter: brightness(1.12); }
+}
+@keyframes avatarClaudeWiggle {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-12deg) scale(1.07); }
+  75% { transform: rotate(12deg) scale(1.07); }
+}
+@keyframes avatarAgyFloat {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-4.5px) rotate(-5deg); }
+}
+@keyframes avatarGptSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-badge, .agent-badge img {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 /* ------------------------------------------------------------------ 로그인 게이트 */
 #login-gate {
   min-height: 100dvh;
@@ -1384,6 +1481,73 @@ button, input, textarea {
   border-color: var(--accent);
 }
 
+.composer-tools-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.coding-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+.coding-toggle-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+}
+.coding-toggle-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+.coding-toggle-btn:active {
+  transform: scale(0.96);
+}
+.coding-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--text-tertiary, #94a3b8);
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+.coding-toggle-btn.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.coding-toggle-btn.is-on .coding-dot {
+  background: #4ade80;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+.coding-repo-select {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  max-width: 150px;
+}
+
 #composer {
   display: flex;
   align-items: flex-end;
@@ -1394,6 +1558,10 @@ button, input, textarea {
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-sm);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#composer.is-coding-mode {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-sm);
 }
 #composer:focus-within {
   border-color: var(--accent);

@@ -153,7 +153,16 @@
           <span id="toast-text"></span>
         </div>
 
-        <div id="agent-status-bar" aria-label="비서 연결 상태 및 빠른 호출" hidden></div>
+        <div class="composer-tools-row">
+          <div id="agent-status-bar" aria-label="비서 연결 상태 및 빠른 호출" hidden></div>
+          <div class="coding-toggle-group" aria-label="코딩 작업모드">
+            <button type="button" id="coding-toggle-btn" class="coding-toggle-btn" aria-pressed="false" title="켜면 메시지 전송 시 선택한 저장소의 코딩 작업모드([작업])로 자동 실행됩니다">
+              <span class="coding-dot" aria-hidden="true"></span>
+              <span id="coding-toggle-label">Coding</span>
+            </button>
+            <select id="coding-repo-select" class="coding-repo-select" aria-label="코딩 대상 저장소" hidden></select>
+          </div>
+        </div>
 
         <form id="composer">
           <button type="button" id="attach-btn" aria-label="파일·사진·영상 첨부" title="파일·사진·영상 첨부 (사진 10MB · 영상 50MB · 파일 20MB)">
