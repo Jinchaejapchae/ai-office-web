@@ -621,7 +621,26 @@ async function loadOlderMessages() {
   }
 }
 
+// 비서마다 가장 최근 승인 카드만 버튼이 살아 있다. 워커는 대화마다 대기 작업을 하나만 들고 있어서
+// 예전 카드의 버튼이 새 요청을 승인해 버리지 않게 한다. 카드는 만료 없이 결정할 때까지 남는다.
+const APPROVAL_MARKERS = ["로컬 작업 승인 대기", "PR 올리기 대기", "PR 머지 대기"];
+let latestApprovalBySource = new Map();
+function hasApprovalMarker(text) {
+  const t = String(text || "");
+  return APPROVAL_MARKERS.some((m) => t.includes(m));
+}
+function computeLatestApprovals(items) {
+  const latest = new Map();
+  for (const it of items || []) {
+    if ((it.source === "claude" || it.source === "antigravity") && hasApprovalMarker(it.reply)) {
+      latest.set(it.source, it.id);
+    }
+  }
+  return latest;
+}
+
 function syncFeedNodes(feed, items) {
+  latestApprovalBySource = computeLatestApprovals(items);
   const wanted = [];
   const used = new Set();
   if (feedHasMore) {
@@ -645,7 +664,8 @@ function syncFeedNodes(feed, items) {
     const key = `item:${item.kind || ""}:${item.id ?? `i${idx}`}`;
     const original = item.reply_to ? itemsById.get(item.reply_to) : null;
     const sig = JSON.stringify(item) + (original && !item.reply_quote
-      ? "|" + (original.message || original.reply || "") : "");
+      ? "|" + (original.message || original.reply || "") : "")
+      + (latestApprovalBySource.get(item.source) === item.id ? "|approval-live" : "");
     let entry = feedNodes.get(key);
     const isNew = !entry;
     const wasPending = !!(entry && entry.wasPending);
@@ -1280,7 +1300,20 @@ function bubble(source, text, item, pending = false) {
         noToast: `${mention} PR은 열린 상태로 두겠습니다`,
       };
     }
-    if (cfg) {
+    const doneLabel = cfg && item.id != null ? loadApprovalDone()[String(item.id)] : null;
+    const superseded = cfg && !doneLabel && latestApprovalBySource.has(source)
+      && latestApprovalBySource.get(source) !== item.id;
+    if (superseded) {
+      const oldRow = document.createElement("div");
+      oldRow.className = "approval-action-row approval-done";
+      oldRow.textContent = "더 새 승인 요청이 아래에 있어요";
+      body.appendChild(oldRow);
+    } else if (cfg && doneLabel) {
+      const doneRow = document.createElement("div");
+      doneRow.className = "approval-action-row approval-done";
+      doneRow.textContent = `✓ ${doneLabel} 보냄`;
+      body.appendChild(doneRow);
+    } else if (cfg) {
       const actRow = document.createElement("div");
       actRow.className = "approval-action-row";
       const okBtn = document.createElement("button");
@@ -1291,13 +1324,21 @@ function bubble(source, text, item, pending = false) {
       cancelBtn.type = "button";
       cancelBtn.className = "approval-btn-cancel";
       cancelBtn.textContent = cfg.noLabel;
-      const run = async (cmd, toast) => {
+      const run = async (cmd, toast, label) => {
         okBtn.disabled = true;
         cancelBtn.disabled = true;
-        await sendQuickBridgeAction(source, cmd, toast);
+        const ok = await sendQuickBridgeAction(source, cmd, toast);
+        if (ok) {
+          markApprovalDone(item.id, label);
+          actRow.className = "approval-action-row approval-done";
+          actRow.textContent = `✓ ${label} 보냄`;
+        } else {
+          okBtn.disabled = false;
+          cancelBtn.disabled = false;
+        }
       };
-      okBtn.addEventListener("click", () => run(cfg.okCmd, cfg.okToast));
-      cancelBtn.addEventListener("click", () => run(cfg.noCmd, cfg.noToast));
+      okBtn.addEventListener("click", () => run(cfg.okCmd, cfg.okToast, cfg.okLabel.replace(/^[^\p{L}\p{N}]+/u, "")));
+      cancelBtn.addEventListener("click", () => run(cfg.noCmd, cfg.noToast, cfg.noLabel));
       actRow.append(okBtn, cancelBtn);
       body.appendChild(actRow);
     }
@@ -4056,8 +4097,22 @@ function applyCodeBridgePrefix() {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
+// 승인 카드에서 이미 답한 메시지는 다시 그려도 버튼 대신 "보냄"으로 보인다(이 기기 기준).
+const APPROVAL_DONE_KEY = "ai-office-approval-done";
+function loadApprovalDone() {
+  try { return JSON.parse(localStorage.getItem(APPROVAL_DONE_KEY) || "{}") || {}; } catch { return {}; }
+}
+function markApprovalDone(itemId, label) {
+  if (itemId == null) return;
+  const done = loadApprovalDone();
+  done[String(itemId)] = label;
+  const keys = Object.keys(done);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete done[k];
+  try { localStorage.setItem(APPROVAL_DONE_KEY, JSON.stringify(done)); } catch { /* 저장 공간 부족 */ }
+}
+
 async function sendQuickBridgeAction(agentSource, command, toastText) {
-  if (sending) return;
+  if (sending) return false;
   const mention = agentSource === "antigravity" ? "@Antigravity" : "@Claude";
   const payload = {
     message: `${mention} ${command}`,
@@ -4075,8 +4130,10 @@ async function sendQuickBridgeAction(agentSource, command, toastText) {
     showToast(toastText);
     feedPinned = true;
     refreshFeed();
+    return true;
   } catch (err) {
     setStatus(err.message);
+    return false;
   } finally {
     sending = false;
     updateSendState();
@@ -4085,7 +4142,9 @@ async function sendQuickBridgeAction(agentSource, command, toastText) {
 
 // 승인·취소·PR·머지 같은 짧은 답은 [작업]을 붙이지 않는다. worker/claude_bridge.py와 local_task_runner.py의 답 목록과 같아야 한다.
 const CODING_SHORT_CONTROL_RE = /^(?:(?:@\S+\s+)*(?:승인(?:해|해줘|합니다|할게)?|진행(?:해|해줘|하세요|하자)?|실행(?:해|해줘)?|허용(?:해|해줘|할게)?|바로\s*(?:실행|진행|해줘|고쳐줘)|해줘|고쳐줘|수정해줘|그렇게\s*해|올려(?:줘|주세요)?|푸시(?:해|해줘)?|pr\s*(?:올려|올려줘|올리기|생성|만들어|만들어줘)|올리고\s*머지(?:해|해줘)?|푸시하고\s*머지(?:해|해줘)?|pr\s*올리고\s*머지(?:해|해줘)?|push\s*(?:and|&)\s*merge|머지(?:해|해줘|합니다)?|pr\s*머지(?:해|해줘)?|병합(?:해|해줘)?|취소(?:해|해줘|합니다)?|중단(?:해)?|중지|그만|아니(?:요)?|안\s*(?:할게|해)|하지\s*마|유지(?:해|해줘)?|로컬\s*유지|나중에|닫기|그냥\s*둬|놔둬|응|어|ㅇㅇ|ㅇㅋ|오케이|좋아|ok|okay|yes|y|n|no|go|proceed|run|allow|approve|approved|push|pr|merge|cancel|stop|abort|keep|later))[!.~?\s]*$/i;
-const CODING_ALREADY_TAGGED_RE = /(?:^|\s)(?:\[작업\]|\[task\]|\[코딩\]|\[코딩분업\]|\[분업코딩\]|\[coding-team\]|\/작업|\/work|\/코딩|\/coding|\/code|작업모드\s*:|코딩모드\s*:)(?:\s|$)/i;
+// 굵게(**[작업]**)·코드(`[작업]`)로 감싼 태그도 태그로 본다. worker/claude_bridge.py의 WORK_TRIGGER_RE와 같아야 한다.
+const CODING_ALREADY_TAGGED_RE = /(?:^|[\s*_`>(])(?:\[작업\]|\[task\]|\[코딩\]|\[코딩분업\]|\[분업코딩\]|\[coding-team\]|\/작업|\/work|\/코딩|\/coding|\/code|작업모드\s*:|코딩모드\s*:)(?=[\s*_`.,:!)]|$)/i;
+const CODING_DIVISION_TAG_RE = /(?:^|[\s*_`>(])(?:\[코딩분업\]|\[분업코딩\]|\[coding-team\])(?=[\s*_`.,:!)]|$)/i;
 const NEW_PROJECT_PREFIX = "new:";
 const SAFE_NEW_PROJECT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CODING_TARGETS = ["muse_team", "claude", "antigravity"];
@@ -4145,11 +4204,24 @@ function promptNewProjectName() {
 function formatOutgoingCodingMessage(rawMessage) {
   const trimmed = String(rawMessage || "").trim();
   if (!bridgeWorkMode || !trimmed) return trimmed;
-  if (CODING_ALREADY_TAGGED_RE.test(trimmed) || CODING_SHORT_CONTROL_RE.test(trimmed)) {
+  const target = getSelectedCodingTarget();
+  const hasLeadingMention = /^@\S+/.test(trimmed);
+  const isOneOnOne = mode === "one-on-one";
+  // @ 없이 보낸 글은 방에서 뮤즈에게만 간다. 뮤즈는 코드를 못 고치므로
+  // Coding ON에서는 [작업]·승인 같은 답을 고른 코딩 비서에게 바로 보낸다.
+  const codingMention = target === "antigravity" ? "@Antigravity" : "@Claude";
+  if (CODING_SHORT_CONTROL_RE.test(trimmed)) {
+    if (!hasLeadingMention && !isOneOnOne && (target === "claude" || target === "antigravity")) {
+      return `${codingMention} ${trimmed}`;
+    }
     return trimmed;
   }
+  if (CODING_ALREADY_TAGGED_RE.test(trimmed)) {
+    if (hasLeadingMention || isOneOnOne) return trimmed;
+    if (CODING_DIVISION_TAG_RE.test(trimmed)) return `@뮤즈 ${trimmed}`;
+    return `${codingMention} ${trimmed}`;
+  }
   const repoTag = formatCodingRepoTag(getSelectedCodingRepo());
-  const target = getSelectedCodingTarget();
   const workTag = repoTag ? `[작업] ${repoTag}` : "[작업]";
   const divTag = repoTag ? `[코딩분업] ${repoTag}` : "[코딩분업]";
 
