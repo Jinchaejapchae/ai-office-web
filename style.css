@@ -1492,14 +1492,112 @@ button, input, textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  position: relative;
+}
+.model-menu-wrap {
+  position: relative;
+  flex: none;
+}
+.model-menu-trigger {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.model-menu-trigger:hover {
+  border-color: var(--accent);
+}
+.model-menu-trigger.is-busy {
+  border-color: var(--warning, #f59e0b);
+  background: var(--warning-soft, rgba(245, 158, 11, 0.12));
+}
+.model-menu-arrow {
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-tertiary);
+  transition: transform 0.15s ease;
+}
+.model-menu-wrap.is-open .model-menu-arrow {
+  transform: rotate(90deg);
+}
+.model-menu-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  min-width: 210px;
+  max-width: min(300px, 85vw);
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg, 0 10px 28px rgba(0, 0, 0, 0.16));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.model-menu-popover[hidden] {
+  display: none;
+}
+.model-menu-section {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  padding: 4px 8px 2px;
+}
+.model-menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  text-align: left;
+}
+.model-menu-item:hover {
+  background: var(--accent-soft);
+}
+.model-menu-item.is-off {
+  color: var(--text-tertiary);
+}
+.model-menu-item-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-tertiary);
 }
 .coding-toggle-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   margin-left: auto;
   flex: none;
+}
+.coding-crumb {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  line-height: 1;
+  user-select: none;
+}
+.coding-crumb[hidden] {
+  display: none;
 }
 .coding-toggle-btn {
   height: 26px;
@@ -1515,6 +1613,7 @@ button, input, textarea {
   gap: 6px;
   cursor: pointer;
   white-space: nowrap;
+  flex: none;
   transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
 }
 .coding-toggle-btn:hover {
@@ -2739,17 +2838,15 @@ html, body {
   overflow-x: auto;
 }
 
-/* 입력창 바로 위 1줄 컴팩트 비서 연결상태 · 빠른 멘션 바 */
+/* 입력창 바로 위 1줄 컴팩트 모델 드롭다운 바 */
 .composer-dock #agent-status-bar {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
-  padding: 2px 2px 4px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  padding: 2px 0;
+  overflow: visible;
+  flex: none;
 }
 .composer-dock #agent-status-bar::-webkit-scrollbar {
   display: none;
