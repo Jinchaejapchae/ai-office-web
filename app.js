@@ -1089,7 +1089,11 @@ function renderAgentStatus(data) {
       meta.className = "model-menu-item-meta";
       meta.textContent = item.cls === "is-ok" ? "@멘션" : (item.cls === "is-off" ? "연결" : item.label);
       btn.appendChild(meta);
-      const usageInfo = item.cls === "is-off" ? null : modelUsageInfo(item.name, lastStatusData);
+      let usageInfo = item.cls === "is-off" ? null : modelUsageInfo(item.name, lastStatusData);
+      if (usageInfo && item.name === "muse" && usageInfo.bar === null) {
+        // 뮤즈는 따로 한도가 없고, 가벼운 Claude로 먼저 답해 Claude 한도를 같이 쓴다.
+        usageInfo = { ...usageInfo, sub: "Claude 한도를 같이 써요" };
+      }
       if (usageInfo) {
         btn.classList.add("has-usage");
         btn.appendChild(createModelUsage(usageInfo));
