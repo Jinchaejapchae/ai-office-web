@@ -408,7 +408,8 @@ button, input, textarea {
 .agent-badge:hover {
   transform: scale(1.13) rotate(-6deg);
 }
-.msg .agent-badge {
+/* 새로 들어온 메시지의 아바타만 톡 튀게: 모든 메시지에 걸면 처음 열 때·다시 그릴 때 수십 개가 한꺼번에 움직여 끊긴다 */
+.msg.is-entering .agent-badge {
   animation: avatarArrivalPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 .gate-avatars .agent-badge,
@@ -1012,7 +1013,8 @@ button, input, textarea {
 .msg {
   display: flex;
   width: 100%;
-  max-width: 820px;
+  /* 820px로 묶으면 패널을 닫아도 답이 좁은 칸에 갇혀 양옆이 비어 보인다 */
+  max-width: 1200px;
   margin: 0 auto;
   content-visibility: auto;
   contain-intrinsic-size: auto none auto 96px;
@@ -1030,7 +1032,8 @@ button, input, textarea {
   flex-direction: column;
   align-items: flex-start;
   min-width: 0;
-  max-width: 84%;
+  /* 답 말풍선은 대화 폭의 85%까지. 오른쪽 패널을 닫아 대화가 넓어지면 답도 같이 넓어지고, 아주 넓은 창에선 1040px에서 멈춘다 */
+  max-width: min(85%, 1040px);
   gap: 4px;
 }
 .msg.web { justify-content: flex-end; }
@@ -2784,10 +2787,9 @@ button.tool:active,
     animation: slideInRight var(--dur-med) var(--ease-snappy);
   }
 
-  /* 새 메시지 · 작업 중 칩 · 워크스페이스 탭 전환 */
-  .msg,
-  .summary-card,
-  .conclusion-card,
+  /* 작업 중 칩 · 워크스페이스 탭 전환.
+     메시지(.msg)는 여기서 빼고 새로 들어온 것만 .msg.is-entering으로 움직인다. 모든 .msg에 걸면
+     처음 열 때, 이전 대화를 불러올 때, 작업 중 답이 갱신될 때마다 대화 전체가 한꺼번에 다시 튀어나와 버벅인다. */
   .activity-chip,
   #mention-menu:not([hidden]),
   #reply-bar:not([hidden]) {
