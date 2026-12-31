@@ -521,6 +521,7 @@ function saveFeedSnapshot(sid, data) {
       newest_seq: data.newest_seq ?? null,
       cleared_before_seq: data.cleared_before_seq || 0,
       agent_status: data.agent_status || {},
+      agent_usage: data.agent_usage || {},
       saved_at: Date.now(),
     };
     const key = feedSnapKey(sid);
