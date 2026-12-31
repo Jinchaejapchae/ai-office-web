@@ -1091,9 +1091,13 @@ function renderAgentStatus(data) {
       meta.textContent = item.cls === "is-ok" ? "@멘션" : (item.cls === "is-off" ? "연결" : item.label);
       btn.appendChild(meta);
       let usageInfo = item.cls === "is-off" ? null : modelUsageInfo(item.name, lastStatusData);
-      if (usageInfo && item.name === "muse" && usageInfo.bar === null) {
-        // 뮤즈는 따로 한도가 없고, 가벼운 Claude로 먼저 답해 Claude 한도를 같이 쓴다.
-        usageInfo = { ...usageInfo, sub: "Claude 한도를 같이 써요" };
+      if (usageInfo && item.name === "muse") {
+        // 뮤즈는 따로 한도가 없고, 실제로 답한 모델(via)의 한도를 같이 보여 준다.
+        const via = (((lastStatusData && lastStatusData.agent_usage) || {}).muse || {}).via;
+        const viaLabel = { claude: "Claude", gemini: "Gemini", antigravity: "Antigravity", gpt: "ChatGPT" }[via] || "";
+        if (viaLabel) {
+          usageInfo = { ...usageInfo, sub: usageInfo.bar === null ? `${viaLabel}로 답해요` : `${viaLabel} · ${usageInfo.sub}` };
+        }
       }
       if (usageInfo) {
         btn.classList.add("has-usage");
