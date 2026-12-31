@@ -1640,6 +1640,53 @@ button, input, textarea {
   font-size: 11px;
   color: var(--text-tertiary);
 }
+.model-menu-item.has-usage {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.model-menu-usage {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 29px;
+  box-sizing: border-box;
+}
+.model-menu-usage-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.model-menu-usage-sub {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+.model-menu-usage-value {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+.model-menu-usage-track {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+.model-menu-usage-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.model-menu-usage.is-low .model-menu-usage-value {
+  color: var(--warning, #b25000);
+}
+.model-menu-usage.is-low .model-menu-usage-fill {
+  background: var(--warning, #b25000);
+}
 .coding-menu-wrap {
   position: relative;
   margin-left: auto;

@@ -910,6 +910,86 @@ function fmtCountdown(resetAt) {
   return `약 ${Math.round(hours / 24)}일 후 초기화`;
 }
 
+const USAGE_WINDOW_LABELS = {
+  five_hour: "5시간 한도",
+  seven_day: "주간 한도",
+  seven_day_opus: "주간 Opus 한도",
+  seven_day_sonnet: "주간 Sonnet 한도",
+  primary: "짧은 한도",
+  secondary: "주간 한도",
+  daily: "하루 한도",
+  monthly: "이달 한도",
+  other: "한도",
+};
+
+function fmtTokenCount(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e3) return `${Math.round(v / 1e3)}K`;
+  return String(v);
+}
+
+// 모델 메뉴 옆 사용량: CLI가 알려 준 한도가 있으면 남은 %, 없으면 오늘 답한 횟수와 토큰.
+function modelUsageInfo(name, data = lastStatusData) {
+  const usage = ((data && data.agent_usage) || {})[name];
+  const status = ((data && data.agent_status) || {})[name] || {};
+  const limits = (usage && Array.isArray(usage.limits) ? usage.limits : [])
+    .filter((l) => l && Number.isFinite(Number(l.used_percent)));
+  if (limits.length) {
+    const worst = limits.reduce((a, b) => (Number(b.used_percent) > Number(a.used_percent) ? b : a));
+    const left = Math.max(0, Math.round(100 - Number(worst.used_percent)));
+    const parts = [USAGE_WINDOW_LABELS[worst.window] || "한도"];
+    const cd = fmtCountdown(worst.resets_at);
+    if (cd) parts.push(cd);
+    return { bar: left, text: left <= 0 ? "한도 소진" : `${left}% 남음`, sub: parts.join(" · "), low: left <= 15 };
+  }
+  if (status.status === "quota_exceeded") {
+    return { bar: 0, text: "한도 소진", sub: fmtCountdown(status.reset_at) || "초기화 시각 모름", low: true };
+  }
+  const today = usage && usage.today;
+  if (today && Number(today.calls) > 0) {
+    const tokens = (Number(today.input_tokens) || 0) + (Number(today.output_tokens) || 0);
+    return {
+      bar: null,
+      text: `오늘 ${Number(today.calls)}회`,
+      sub: tokens > 0 ? `오늘 토큰 ${fmtTokenCount(tokens)}` : "남은 한도는 알려 주지 않는 모델",
+      low: false,
+    };
+  }
+  return null;
+}
+
+function createModelUsage(info) {
+  const box = document.createElement("span");
+  box.className = "model-menu-usage" + (info.low ? " is-low" : "");
+  const line = document.createElement("span");
+  line.className = "model-menu-usage-line";
+  const sub = document.createElement("span");
+  sub.className = "model-menu-usage-sub";
+  sub.textContent = info.sub;
+  const val = document.createElement("span");
+  val.className = "model-menu-usage-value";
+  val.textContent = info.text;
+  line.appendChild(sub);
+  line.appendChild(val);
+  box.appendChild(line);
+  if (info.bar !== null) {
+    const track = document.createElement("span");
+    track.className = "model-menu-usage-track";
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-label", `남은 한도 ${info.bar}%`);
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", String(info.bar));
+    const fill = document.createElement("span");
+    fill.className = "model-menu-usage-fill";
+    fill.style.width = `${info.low && info.bar === 0 ? 100 : info.bar}%`;
+    track.appendChild(fill);
+    box.appendChild(track);
+  }
+  return box;
+}
+
 let modelMenuOpen = false;
 let modelMenuDismissBound = false;
 
@@ -1008,6 +1088,11 @@ function renderAgentStatus(data) {
       meta.className = "model-menu-item-meta";
       meta.textContent = item.cls === "is-ok" ? "@멘션" : (item.cls === "is-off" ? "연결" : item.label);
       btn.appendChild(meta);
+      const usageInfo = item.cls === "is-off" ? null : modelUsageInfo(item.name, lastStatusData);
+      if (usageInfo) {
+        btn.classList.add("has-usage");
+        btn.appendChild(createModelUsage(usageInfo));
+      }
       btn.addEventListener("click", () => {
         closeModelMenu();
         if (item.cls === "is-off") {
