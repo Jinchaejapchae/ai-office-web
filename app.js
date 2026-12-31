@@ -948,11 +948,12 @@ function modelUsageInfo(name, data = lastStatusData) {
     return { bar: 0, text: "한도 소진", sub: fmtCountdown(status.reset_at) || "초기화 시각 모름", low: true };
   }
   const today = usage && usage.today;
-  if (today && Number(today.calls) > 0) {
+  if (today) {
+    // 보고가 있으면 아직 답하지 않은 날(0회)도 앱을 열자마자 줄을 보여 준다.
     const tokens = (Number(today.input_tokens) || 0) + (Number(today.output_tokens) || 0);
     return {
       bar: null,
-      text: `오늘 ${Number(today.calls)}회`,
+      text: `오늘 ${Number(today.calls) || 0}회`,
       sub: tokens > 0 ? `오늘 토큰 ${fmtTokenCount(tokens)}` : "남은 한도는 알려 주지 않는 모델",
       low: false,
     };
