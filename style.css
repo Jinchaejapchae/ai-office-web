@@ -1779,6 +1779,10 @@ button, input, textarea {
     transform: translate3d(10px, 8px, 0) scale(0.92);
   }
 }
+/* 화면이 낮을 때 저장소 목록만 0으로 눌리지 않고 메뉴 전체가 스크롤되게 한다 */
+.coding-menu-popover > * {
+  flex-shrink: 0;
+}
 .coding-menu-popover[hidden] {
   display: none;
   opacity: 0;
