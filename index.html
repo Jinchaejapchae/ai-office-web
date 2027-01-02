@@ -659,6 +659,12 @@
   </div>
 </dialog>
 
+<script>
+  // js/ 파일을 하나라도 못 받으면 app.js가 화면을 시작하지 않는다
+  window.addEventListener("error", (e) => {
+    if (e.target?.tagName === "SCRIPT" && e.target.getAttribute("src")?.startsWith("js/")) window.appScriptsFailed = true;
+  }, true);
+</script>
 <script src="js/core.js?v=20270102i"></script>
 <script src="js/login.js?v=20270102i"></script>
 <script src="js/chat-options.js?v=20270102i"></script>
