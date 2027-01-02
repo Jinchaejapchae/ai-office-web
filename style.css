@@ -1559,6 +1559,9 @@ button, input, textarea {
 }
 .model-menu-popover {
   position: absolute;
+  /* 버튼 위로 연다. 옆으로 열면 세션 목록·작업 패널을 좁히거나 접었을 때 화면 밖으로 잘린다. */
+  max-height: calc(var(--app-vh, 100dvh) - 190px);
+  overflow-y: auto;
   left: 0;
   bottom: calc(100% + 7px);
   min-width: min(320px, 92vw); /* 사용량 줄이 한 줄에 들어가게 */
@@ -1593,23 +1596,6 @@ button, input, textarea {
   display: none;
   opacity: 0;
   transform: translate3d(-8px, 6px, 0) scale(0.94);
-}
-@media (min-width: 960px) {
-  .model-menu-popover {
-    left: auto;
-    right: calc(100% + 10px);
-    bottom: 0;
-    transform-origin: right bottom;
-  }
-  @starting-style {
-    .model-menu-popover:not([hidden]) {
-      opacity: 0;
-      transform: translate3d(12px, 6px, 0) scale(0.92);
-    }
-  }
-  .model-menu-popover[hidden] {
-    transform: translate3d(10px, 4px, 0) scale(0.94);
-  }
 }
 .model-menu-section {
   font-size: 10.5px;
@@ -1760,6 +1746,9 @@ button, input, textarea {
 }
 .coding-menu-popover {
   position: absolute;
+  /* 버튼 위로 연다. 옆으로 열면 세션 목록·작업 패널을 좁히거나 접었을 때 화면 밖으로 잘린다. */
+  max-height: calc(var(--app-vh, 100dvh) - 190px);
+  overflow-y: auto;
   right: 0;
   bottom: calc(100% + 7px);
   width: 276px;
@@ -1794,23 +1783,6 @@ button, input, textarea {
   display: none;
   opacity: 0;
   transform: translate3d(8px, 6px, 0) scale(0.94);
-}
-@media (min-width: 960px) {
-  .coding-menu-popover {
-    right: auto;
-    left: calc(100% + 10px);
-    bottom: 0;
-    transform-origin: left bottom;
-  }
-  @starting-style {
-    .coding-menu-popover:not([hidden]) {
-      opacity: 0;
-      transform: translate3d(-12px, 6px, 0) scale(0.92);
-    }
-  }
-  .coding-menu-popover[hidden] {
-    transform: translate3d(-10px, 4px, 0) scale(0.94);
-  }
 }
 .coding-pop-toggle-row {
   width: 100%;
