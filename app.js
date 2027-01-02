@@ -631,13 +631,22 @@ async function loadOlderMessages() {
 // 워커는 비서마다 코딩 작업(저장소)과 격리 폴더 작업을 따로 하나씩 들고 있다. 그래서 칸마다 가장 최근 카드만 살아 있고,
 // 예전 카드의 버튼이 새 요청을 승인해 버리지 않게 한다. 카드는 만료 없이 결정할 때까지 남는다.
 // 워커가 붙이는 안내 줄(**로컬 작업 승인 대기** (`저장소`…)만 카드로 본다. 설명 글에 같은 말이 나와도 카드가 아니다.
-const APPROVAL_BANNER_RE = /\*\*(로컬 작업 승인 대기|PR 올리기 대기|PR 머지 대기)\*\*\s*\(`([^`]+)`/g;
+// 카드에 작업 번호가 있으면 버튼이 그 번호를 함께 보내고, 워커는 번호가 다른 답을 실행하지 않는다.
+const APPROVAL_BANNER_RE = /\*\*(로컬 작업 승인 대기|PR 올리기 대기|PR 머지 대기)\*\*\s*\(`([^`]+)`(?: · 작업 번호 `#([2-9a-hjkmnp-z]{5})`)?/g;
 function approvalBanner(text) {
   const all = [...String(text || "").matchAll(APPROVAL_BANNER_RE)];
   const last = all[all.length - 1];
-  return last ? { kind: last[1], scope: last[2] } : null;
+  return last ? { kind: last[1], scope: last[2], taskId: last[3] || "" } : null;
 }
 const LOCAL_TASK_SCOPE = "격리 작업 폴더";
+// "승인 #k7q2m" → {words: "승인", taskId: "k7q2m"}. worker/approval_ids.py의 split_id와 같아야 한다.
+function splitTaskId(text) {
+  const body = String(text || "").trim();
+  const m = body.length <= 120 && body.replace(/[\s)\]`*!.~?]+$/, "").match(/^([\s\S]*)#([2-9a-hjkmnp-z]{5})$/i);
+  if (!m) return { words: body, taskId: "" };
+  const words = m[1].replace(/[\s(\[`*]+$/, "").replace(/(?:작업 ?)?번호$/, "").replace(/[\s(\[`*]+$/, "");
+  return words ? { words, taskId: m[2].toLowerCase() } : { words: body, taskId: "" };
+}
 function approvalSlot(item) {
   if (item.source !== "claude" && item.source !== "antigravity") return "";
   const banner = approvalBanner(item.reply);
@@ -656,10 +665,11 @@ function approvalConfig(source, text) {
   const mention = source === "antigravity" ? "@Antigravity" : "@Claude";
   const banner = approvalBanner(text);
   if (!banner) return null;
-  const { kind, scope } = banner;
+  const { kind, scope, taskId } = banner;
   if (kind === "로컬 작업 승인 대기") {
     return {
       scope,
+      taskId,
       title: "로컬 작업 승인",
       okLabel: "✓ 승인 · 바로 실행",
       okShort: "✓ 승인",
@@ -674,6 +684,7 @@ function approvalConfig(source, text) {
   if (kind === "PR 올리기 대기") {
     return {
       scope,
+      taskId,
       title: "PR 올리기",
       okLabel: "🚀 PR 올리기",
       okClass: "approval-btn-pr",
@@ -686,6 +697,7 @@ function approvalConfig(source, text) {
   }
   return {
     scope,
+    taskId,
     title: "PR 머지",
     okLabel: "✓ PR 머지",
     okClass: "approval-btn-ok",
@@ -741,13 +753,14 @@ function approvalState(card, cfg, items) {
   const isLocal = cfg.scope === LOCAL_TASK_SCOPE;
   let state = { kind: "waiting", label: "", unsure: false };
   for (const it of owner) {
-    const words = String(it.message || "").trim().replace(APPROVAL_LEAD_RE, "").trim();
+    const { words, taskId } = splitTaskId(String(it.message || "").trim().replace(APPROVAL_LEAD_RE, ""));
+    if (taskId && taskId !== cfg.taskId) continue; // 다른 카드에 한 답
     // 답글이나 첨부가 붙으면 워커에는 글이 더 붙어서 가므로 승인으로 인정되지 않는다.
     if (!re.test(words) || it.reply_to || it.reply_quote || (it.attachments || []).length) continue;
     const at = isoMs(it.created_at);
     if (sentNow && at >= sentNow.feedAt) approvalSent.delete(card.id);
-    // 그때 코딩 작업이 기다리고 있었다면 그 답은 코딩 작업의 것이다.
-    if (isLocal && repoWaitingAt(src, at, items)) continue;
+    // 그때 코딩 작업이 기다리고 있었다면 번호 없는 답은 코딩 작업의 것이다.
+    if (isLocal && !taskId && repoWaitingAt(src, at, items)) continue;
     // 릴레이는 답과 동시에 그 비서의 차례를 만든다. 없으면 앞선 차례에 합쳐져 승인으로 인정되지 않은 것이다.
     const turn = freshTurn(it);
     if (!turn) { state = { kind: "waiting", label: "", unsure: true }; continue; }
@@ -776,7 +789,7 @@ function repoWaitingAt(source, at, items) {
 }
 
 // 카드마다 지금 보여 줄 상태. 코딩 작업이 기다리는 동안 짧은 답은 코딩 작업이 먼저 받으므로
-// 같은 비서의 격리 폴더 카드는 "blocked"로 잠근다(다른 요청을 승인하는 일 방지).
+// 같은 비서의 격리 폴더 카드는 "blocked"로 잠근다(다른 요청을 승인하는 일 방지). 번호가 있는 카드는 섞이지 않으므로 잠그지 않는다.
 let approvalViews = new Map();
 function computeApprovalViews(items) {
   const views = new Map();
@@ -790,12 +803,19 @@ function computeApprovalViews(items) {
     const repo = latest.get(`${view.item.source}:repo`);
     const repoView = repo && views.get(repo.id);
     // 옛 대화를 다 받기 전에는 더 오래된 코딩 작업이 기다리는지 모르므로 잠가 둔다.
-    if (!repoView && feedHasMore && approvalHistoryState !== "ready") { view.kind = "checking"; continue; }
+    const numbered = !!view.cfg.taskId;
+    if (!repoView && !numbered && feedHasMore && approvalHistoryState !== "ready") { view.kind = "checking"; continue; }
     if (!repoView || repoView.kind === "done") continue;
-    view.kind = "blocked";
+    if (!numbered) view.kind = "blocked";
     // 코딩 작업이 이미 처리됐을지도 모르면, 그 버튼이 격리 폴더 작업을 승인해 버릴 수 있어 둘 다 잠근다.
-    if (repoView.kind === "waiting" && repoView.unsure) { repoView.kind = "unclear"; view.kind = "unclear"; }
+    if (repoView.kind === "waiting" && repoView.unsure) {
+      if (!repoView.cfg.taskId) repoView.kind = "unclear";
+      if (!numbered) view.kind = "unclear";
+    }
   }
+  // 비서가 앞선 답을 처리하는 동안 또 누르면 두 답이 한 덩어리로 전달돼 둘 다 놓친다. 끝날 때까지 다른 카드를 잠근다.
+  const busy = new Set([...views.values()].filter((v) => v.kind === "sent").map((v) => v.item.source));
+  for (const view of views.values()) if (view.kind === "waiting" && busy.has(view.item.source)) view.kind = "busy";
   return views;
 }
 
@@ -868,7 +888,8 @@ async function answerApproval(item, cfg, accept) {
   const label = (accept ? cfg.okLabel : cfg.noLabel).replace(/^[^\p{L}\p{N}]+/u, "");
   const feedAt = Math.max(0, ...lastItems.map((it) => isoMs(it.created_at))) + 1;
   try {
-    const ok = await sendQuickBridgeAction(item.source, accept ? cfg.okCmd : cfg.noCmd, accept ? cfg.okToast : cfg.noToast);
+    const command = (accept ? cfg.okCmd : cfg.noCmd) + (cfg.taskId ? ` #${cfg.taskId}` : "");
+    const ok = await sendQuickBridgeAction(item.source, command, accept ? cfg.okToast : cfg.noToast);
     if (ok) {
       approvalSent.set(item.id, { label, at: Date.now(), feedAt });
       setTimeout(() => { if (epoch === feedEpoch) renderApprovals(); }, APPROVAL_SEND_GRACE_MS + 100);
@@ -1677,6 +1698,7 @@ function bubble(source, text, item, pending = false) {
       } else {
         row.classList.add("approval-done");
         row.textContent = !view ? "더 새 승인 요청이 아래에 있어요"
+          : view.kind === "busy" ? "이 비서가 앞선 답을 처리하고 있어요. 끝나면 버튼이 나와요"
           : view.kind === "blocked" ? "먼저 이 비서의 코딩 작업 요청에 답해 주세요"
           : view.kind === "checking" ? "이전 대화를 다 확인한 뒤에 버튼이 나와요"
           : view.kind === "unclear" ? APPROVAL_UNCLEAR_TEXT
@@ -4599,7 +4621,7 @@ function formatOutgoingCodingMessage(rawMessage) {
   // @ 없이 보낸 글은 방에서 뮤즈에게만 간다. 뮤즈는 코드를 못 고치므로
   // Coding ON에서는 [작업]·승인 같은 답을 고른 코딩 비서에게 바로 보낸다.
   const codingMention = target === "antigravity" ? "@Antigravity" : "@Claude";
-  if (CODING_SHORT_CONTROL_RE.test(trimmed)) {
+  if (CODING_SHORT_CONTROL_RE.test(splitTaskId(trimmed).words)) {
     if (!hasLeadingMention && !isOneOnOne && (target === "claude" || target === "antigravity")) {
       return `${codingMention} ${trimmed}`;
     }
