@@ -795,14 +795,20 @@ function computeApprovalViews(items) {
   return views;
 }
 
-// 처음 받는 50개보다 오래된 카드도 찾도록, 세션을 열 때 한 번만 더 거슬러 받는다(대화창에는 그리지 않음).
+// 처음 받는 50개보다 오래된 카드도 찾도록, 세션을 열 때 한 번 더 거슬러 받는다(대화창에는 그리지 않음).
+// 잠긴 격리 폴더 카드가 있으면 끝까지 확인될 때까지 더 받는다.
 const APPROVAL_HISTORY_SIZE = 300;
+const APPROVAL_HISTORY_MAX_PAGES = 10;
 let approvalHistory = [];
-let approvalHistoryState = "idle"; // idle → loading → ready
+let approvalHistoryState = "idle"; // idle → loading → partial → ready(맨 처음 대화까지 다 확인함)
+let approvalHistoryPages = 0;
+let approvalHistoryCursor = null;
 let approvalHistoryRun = 0;        // 비우기·세션 이동 전에 보낸 요청의 답은 버린다
 function resetApprovalState() {
   approvalHistory = [];
   approvalHistoryState = "idle";
+  approvalHistoryPages = 0;
+  approvalHistoryCursor = null;
   approvalHistoryRun += 1;
   approvalSent.clear();
 }
@@ -813,20 +819,29 @@ function approvalItems(items) {
   return [...byId.values()].sort((a, b) => (a.seq || 0) - (b.seq || 0));
 }
 async function loadApprovalHistory() {
-  if (!feedHasMore || feedOldestSeq == null || approvalHistoryState !== "idle") return;
+  if (!feedHasMore || feedOldestSeq == null || approvalHistoryState === "loading" || approvalHistoryState === "ready") return;
+  const needMore = () => approvalHistoryPages === 0
+    || (approvalHistoryPages < APPROVAL_HISTORY_MAX_PAGES && [...approvalViews.values()].some((v) => v.kind === "checking"));
+  if (!needMore()) return;
   const run = approvalHistoryRun;
   approvalHistoryState = "loading";
   try {
-    const qs = new URLSearchParams({
-      session_id: currentSessionId, before_seq: String(feedOldestSeq), limit: String(APPROVAL_HISTORY_SIZE), compact_html: "1",
-    });
-    const data = await api(`/api/chat/feed?${qs}`);
-    if (run !== approvalHistoryRun) return;
-    approvalHistory = data.items || [];
-    approvalHistoryState = "ready";
-    renderApprovals();
-  } catch {
-    if (run === approvalHistoryRun) approvalHistoryState = "idle"; // 다음 갱신 때 다시 받는다
+    while (approvalHistoryState === "loading" && needMore()) {
+      const qs = new URLSearchParams({
+        session_id: currentSessionId, before_seq: String(approvalHistoryCursor ?? feedOldestSeq),
+        limit: String(APPROVAL_HISTORY_SIZE), compact_html: "1",
+      });
+      const data = await api(`/api/chat/feed?${qs}`);
+      if (run !== approvalHistoryRun) return;
+      const page = data.items || [];
+      approvalHistory = [...page, ...approvalHistory];
+      approvalHistoryPages += 1;
+      if (!data.has_more || !page.length || data.oldest_seq == null) approvalHistoryState = "ready";
+      else approvalHistoryCursor = data.oldest_seq;
+      renderApprovals();
+    }
+  } catch { /* 다음 갱신 때 이어서 받는다 */ } finally {
+    if (run === approvalHistoryRun && approvalHistoryState === "loading") approvalHistoryState = "partial";
   }
 }
 
@@ -1657,7 +1672,7 @@ function bubble(source, text, item, pending = false) {
         row.classList.add("approval-done");
         row.textContent = !view ? "더 새 승인 요청이 아래에 있어요"
           : view.kind === "blocked" ? "먼저 이 비서의 코딩 작업 요청에 답해 주세요"
-          : view.kind === "checking" ? "이전 대화를 확인하는 중…"
+          : view.kind === "checking" ? "이전 대화를 다 확인한 뒤에 버튼이 나와요"
           : view.kind === "unclear" ? APPROVAL_UNCLEAR_TEXT
           : view.kind === "sent" ? `${view.label} 전달 중…` : `✓ ${view.label} 보냄`;
       }
@@ -1815,6 +1830,8 @@ async function loadFeed() {
     if (useDelta && srvCleared > feedLastClearedBeforeSeq) {
       feedLastClearedBeforeSeq = srvCleared;
       resetApprovalState();
+      lastItems = [];
+      renderApprovals(); // 새로 받는 동안 비워진 옛 카드의 버튼이 남지 않게 한다
       feedNewestSeq = null;
       feedOldestSeq = null;
       feedHasMore = false;
