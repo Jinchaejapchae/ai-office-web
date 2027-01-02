@@ -4582,8 +4582,8 @@ html, body {
 .approval-bar-actions { display: flex; gap: 8px; }
 .approval-bar-actions button { min-height: 36px; }
 
-/* 다른 기기에서 연 세션으로 이동 안내 */
-#session-move-bar {
+/* 다른 기기에서 연 세션·켠 Coding 안내 */
+.notice-bar {
   flex: none;
   display: flex;
   align-items: center;
@@ -4598,8 +4598,8 @@ html, body {
   color: var(--text-primary);
   font-size: 13px;
 }
-#session-move-bar[hidden] { display: none; }
-#session-move-text {
+.notice-bar[hidden] { display: none; }
+.notice-text {
   flex: 1;
   min-width: 0;
   display: -webkit-box;
@@ -4607,7 +4607,7 @@ html, body {
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-#session-move-bar button {
+.notice-bar button {
   flex: none;
   min-height: 36px;
   padding: 0 12px;
@@ -4619,4 +4619,4 @@ html, body {
   font-weight: 600;
   cursor: pointer;
 }
-#session-move-bar #session-move-close { border: 0; background: none; padding: 0 8px; }
+.notice-bar .notice-close { border: 0; background: none; padding: 0 8px; }

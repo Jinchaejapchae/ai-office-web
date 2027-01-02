@@ -16,7 +16,7 @@
 <title>AI 비서실</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.2/dist/katex.min.css" integrity="sha256-fckbkmCNtfNSPP2lIN82MHsrOJ4XJdcazm5O+N7gZsc=" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=20270102c">
+<link rel="stylesheet" href="style.css?v=20270102f">
 <script>
   (() => {
     const t = localStorage.getItem("ai-office-theme") || "auto";
@@ -139,10 +139,16 @@
 
       <p id="status-line"></p>
 
-      <div id="session-move-bar" role="status" hidden>
-        <span id="session-move-text"></span>
+      <div id="session-move-bar" class="notice-bar" role="status" hidden>
+        <span id="session-move-text" class="notice-text"></span>
         <button type="button" id="session-move-go">이 세션으로 이동</button>
-        <button type="button" id="session-move-close" aria-label="안내 닫기">✕</button>
+        <button type="button" id="session-move-close" class="notice-close" aria-label="안내 닫기">✕</button>
+      </div>
+
+      <div id="coding-sync-bar" class="notice-bar" role="status" hidden>
+        <span id="coding-sync-text" class="notice-text"></span>
+        <button type="button" id="coding-sync-off">끄기</button>
+        <button type="button" id="coding-sync-close" class="notice-close" aria-label="안내 닫기">✕</button>
       </div>
 
       <div id="approval-bar" role="region" aria-label="승인 대기" hidden></div>
@@ -653,6 +659,6 @@
   </div>
 </dialog>
 
-<script src="app.js?v=20270102e"></script>
+<script src="app.js?v=20270102f"></script>
 </body>
 </html>
