@@ -4735,7 +4735,7 @@ function applyDefaultConnectMethod(agentId) {
 
 function buildConnectSnippet(agentId, method, providerKey) {
   const name = NAMES[agentId] || agentId;
-  const relay = (typeof RELAY_URL === "string" && RELAY_URL) ? RELAY_URL.replace(/\/$/, "") : "https://ai-office-relay.duckdns.org";
+  const relay = (CONFIG.RELAY_URL || location.origin).replace(/\/$/, "");
 
   if (method === "cli") {
     if (agentId === "gpt") {
