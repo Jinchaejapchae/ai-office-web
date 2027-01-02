@@ -4534,3 +4534,50 @@ html, body {
   font-size: 0.85em;
   color: var(--text-muted);
 }
+
+/* 입력창 위 승인 대기 줄 */
+#approval-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 6px 12px 0;
+}
+#approval-bar[hidden] { display: none; }
+.approval-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--warning-soft);
+}
+.approval-bar-info {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.approval-bar-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.approval-bar-actions { display: flex; gap: 8px; }
+.approval-bar-actions button { min-height: 36px; }
