@@ -112,6 +112,9 @@ function logout() {
   if ($("#info-dialog")?.open) $("#info-dialog").close();
   feedNodes.clear();
   resetFeedState();
+  remoteSession = null;
+  renderSessionMoveBar();
+  if ($("#active-session-pill")) $("#active-session-pill").textContent = "";
   purgeFeedSnapshots();
   htmlArtifactContentCache.clear();
   clearOptimisticBubble();
@@ -505,6 +508,7 @@ function resetFeedState() {
   feedOldestSeq = null;
   feedNewestSeq = null;
   lastItems = [];
+  activeMeetingId = null; // 남겨 두면 다음에 보낸 글이 앞 세션의 회의로 들어간다
   resetApprovalState();
   renderApprovalBar([]);
   lastFeedSig = "";
@@ -1453,6 +1457,8 @@ function renderFeed(data, opts = {}) {
   lastItems = items;
   itemsById = new Map(items.map((i) => [i.id, i]));
   renderSessions(data.sessions || []);
+  remoteSession = data.active_session || null;
+  renderSessionMoveBar();
   renderBriefing(data);
   renderConclusion(data);
   renderAgendas(data.agendas || []);
@@ -1819,9 +1825,13 @@ async function loadFeed() {
     const etag = resp.headers.get("ETag") || "";
     const data = await resp.json();
     if (epoch !== feedEpoch) return;
-    if (sid !== "default" && data.sessions?.length && !data.sessions.some((x) => x.id === sid)) {
-      dropFeedSnapshot(sid); // 보던 세션이 지워졌거나 보관됐다. 기본 회의실을 새로 받는다
-      selectSession("default");
+    if (data.sessions?.length && !data.sessions.some((x) => x.id === sid)) {
+      // 보던 세션이 지워졌거나 보관됐다. 기본 회의실도 지워졌을 수 있으므로 목록에 있는 첫 세션을 새로 받는다
+      const next = data.sessions[0];
+      const wasInUse = sid !== "default" || lastItems.length > 0 || !!$("#input").value.trim();
+      dropFeedSnapshot(sid);
+      selectSession(next.id);
+      if (wasInUse) showToast(`보던 세션이 목록에서 없어져 '${next.title}'(으)로 옮겼어요.`);
       return;
     }
 
@@ -2858,6 +2868,56 @@ function selectSession(sid) {
   refreshFeed();
 }
 
+// 다른 기기에서 연 세션으로 옮겨 가라고 권한다. 쓰던 글이 엉뚱한 방에 가지 않게 자동으로 옮기지는 않는다.
+const DEVICE_ID = (() => {
+  const key = "ai-office-device-id";
+  let id = localStorage.getItem(key) || "";
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) {
+    id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    try { localStorage.setItem(key, id); } catch { /* 저장하지 못하면 이번에만 쓴다 */ }
+  }
+  return id;
+})();
+const DEVICE_PLATFORM = /iPhone|iPad/.test(navigator.userAgent) ? "iphone"
+  : /Android/.test(navigator.userAgent) ? "android" : "web";
+const DEVICE_NAMES = { mac: "맥 앱", iphone: "아이폰", android: "안드로이드", web: "웹앱" };
+const SESSION_MOVE_SEEN_KEY = "ai-office-session-move-seen";
+let remoteSession = null; // 서버가 알려 준, 마지막으로 연 세션 {session_id, device_id, platform, at}
+
+function dismissSessionMove() {
+  if (remoteSession) localStorage.setItem(SESSION_MOVE_SEEN_KEY, remoteSession.at);
+  renderSessionMoveBar();
+}
+
+function renderSessionMoveBar() {
+  const bar = $("#session-move-bar");
+  if (!bar) return;
+  const target = remoteSession
+    && remoteSession.device_id !== DEVICE_ID
+    && remoteSession.session_id !== currentSessionId
+    && remoteSession.at !== localStorage.getItem(SESSION_MOVE_SEEN_KEY)
+    && sessionsList.find((s) => s.id === remoteSession.session_id);
+  bar.hidden = !target;
+  if (target) {
+    $("#session-move-text").textContent =
+      `${DEVICE_NAMES[remoteSession.platform] || "다른 기기"}에서 '${target.title}' 세션을 열었어요`;
+  }
+}
+
+$("#session-move-go")?.addEventListener("click", () => { if (remoteSession) openSession(remoteSession.session_id); });
+$("#session-move-close")?.addEventListener("click", dismissSessionMove);
+
+// 사용자가 직접 세션을 열 때. 다른 기기에도 알린다.
+function openSession(sid) {
+  dismissSessionMove();
+  selectSession(sid);
+  renderSessionMoveBar();
+  api("/api/chat/sessions/activate", {
+    method: "POST",
+    body: JSON.stringify({ id: currentSessionId, device_id: DEVICE_ID, platform: DEVICE_PLATFORM }),
+  }).catch(() => { /* 알리지 못해도 이 기기에서는 그대로 쓴다 */ });
+}
+
 $("#new-session-btn")?.addEventListener("click", async () => {
   try {
     const data = await api("/api/chat/sessions", {
@@ -2866,7 +2926,7 @@ $("#new-session-btn")?.addEventListener("click", async () => {
     });
     if (data?.session?.id) {
       renderSessions(data.sessions || []);
-      selectSession(data.session.id);
+      openSession(data.session.id);
       showToast("새 세션을 만들었습니다.");
     }
   } catch (err) {
@@ -2882,9 +2942,11 @@ function renderSessions(sessions) {
     sessions = [{ id: "default", title: "기본 회의실", message_count: 0 }];
   }
   sessionsList = sessions;
-  const activeSess = sessions.find((s) => s.id === currentSessionId) || sessions[0];
   const pill = $("#active-session-pill");
-  if (pill && activeSess) pill.textContent = activeSess.title;
+  if (pill) {
+    pill.textContent = sessions.find((s) => s.id === currentSessionId)?.title || "";
+    pill.title = pill.textContent;
+  }
 
   const list = $("#session-list");
   if (!list) return;
@@ -2903,7 +2965,7 @@ function renderSessions(sessions) {
     metaEl.className = "session-meta";
     metaEl.textContent = `메시지 ${sess.message_count ?? 0}건`;
     selBtn.append(titleEl, metaEl);
-    selBtn.addEventListener("click", () => selectSession(sess.id));
+    selBtn.addEventListener("click", () => openSession(sess.id));
 
     const actions = document.createElement("div");
     actions.className = "session-row-actions";
