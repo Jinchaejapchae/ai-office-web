@@ -510,7 +510,7 @@ function resetFeedState() {
   lastItems = [];
   activeMeetingId = null; // 남겨 두면 다음에 보낸 글이 앞 세션의 회의로 들어간다
   resetApprovalState();
-  renderApprovalBar([]);
+  renderApprovalBar();
   lastFeedSig = "";
   lastFeedEtag = "";
 }
@@ -628,311 +628,117 @@ async function loadOlderMessages() {
   }
 }
 
-// 워커는 비서마다 코딩 작업(저장소)과 격리 폴더 작업을 따로 하나씩 들고 있다. 그래서 칸마다 가장 최근 카드만 살아 있고,
-// 예전 카드의 버튼이 새 요청을 승인해 버리지 않게 한다. 카드는 만료 없이 결정할 때까지 남는다.
-// 워커가 붙이는 안내 줄(**로컬 작업 승인 대기** (`저장소`…)만 카드로 본다. 설명 글에 같은 말이 나와도 카드가 아니다.
-// 카드에 작업 번호가 있으면 버튼이 그 번호를 함께 보내고, 워커는 번호가 다른 답을 실행하지 않는다.
-const APPROVAL_BANNER_RE = /\*\*(로컬 작업 승인 대기|PR 올리기 대기|PR 머지 대기)\*\*\s*\(`([^`]+)`(?: · 작업 번호 `#([2-9a-hjkmnp-z]{5})`)?/g;
-function approvalBanner(text) {
-  const all = [...String(text || "").matchAll(APPROVAL_BANNER_RE)];
-  const last = all[all.length - 1];
-  return last ? { kind: last[1], scope: last[2], taskId: last[3] || "" } : null;
-}
-const LOCAL_TASK_SCOPE = "격리 작업 폴더";
-// "승인 #k7q2m" → {words: "승인", taskId: "k7q2m"}. worker/approval_ids.py의 split_id와 같아야 한다.
-function splitTaskId(text) {
-  const body = String(text || "").trim();
-  const m = body.length <= 120 && body.replace(/[\s)\]`*!.~?]+$/, "").match(/^([\s\S]*)#([2-9a-hjkmnp-z]{5})$/i);
-  if (!m) return { words: body, taskId: "" };
-  const words = m[1].replace(/[\s(\[`*]+$/, "").replace(/(?:작업 ?)?번호$/, "").replace(/[\s(\[`*]+$/, "");
-  return words ? { words, taskId: m[2].toLowerCase() } : { words: body, taskId: "" };
-}
-function approvalSlot(item) {
-  if (item.source !== "claude" && item.source !== "antigravity") return "";
-  const banner = approvalBanner(item.reply);
-  return banner ? `${item.source}:${banner.scope === LOCAL_TASK_SCOPE ? "local" : "repo"}` : "";
-}
-function computeLatestApprovals(items) {
-  const latest = new Map();
-  for (const it of items || []) {
-    const slot = approvalSlot(it);
-    if (slot) latest.set(slot, it);
-  }
-  return latest;
-}
-
-function approvalConfig(source, text) {
-  const mention = source === "antigravity" ? "@Antigravity" : "@Claude";
-  const banner = approvalBanner(text);
-  if (!banner) return null;
-  const { kind, scope, taskId } = banner;
-  if (kind === "로컬 작업 승인 대기") {
-    return {
-      scope,
-      taskId,
-      title: "로컬 작업 승인",
-      okLabel: "✓ 승인 · 바로 실행",
-      okShort: "✓ 승인",
-      okClass: "approval-btn-ok",
-      okCmd: "승인",
-      okToast: `${mention} 로컬 작업을 승인해 바로 실행을 요청했습니다`,
-      noLabel: "거부",
-      noCmd: "취소",
-      noToast: `${mention} 대기 중인 작업을 취소했습니다`,
-    };
-  }
-  if (kind === "PR 올리기 대기") {
-    return {
-      scope,
-      taskId,
-      title: "PR 올리기",
-      okLabel: "🚀 PR 올리기",
-      okClass: "approval-btn-pr",
-      okCmd: "올려",
-      okToast: `${mention} 변경 사항 커밋·푸시 및 PR 생성을 요청했습니다`,
-      noLabel: "로컬 유지",
-      noCmd: "유지",
-      noToast: `${mention} 변경 사항을 로컬 브랜치에만 유지합니다`,
-    };
-  }
-  return {
-    scope,
-    taskId,
-    title: "PR 머지",
-    okLabel: "✓ PR 머지",
-    okClass: "approval-btn-ok",
-    okCmd: "머지",
-    okToast: `${mention} PR 머지 및 로컬 main 동기화를 요청했습니다`,
-    noLabel: "나중에",
-    noCmd: "유지",
-    noToast: `${mention} PR은 열린 상태로 두겠습니다`,
-  };
-}
-
-// 아래 말 목록은 worker/claude_bridge.py의 *_REPLY_RE, worker/local_task_runner.py의 APPROVAL_RE·CANCEL_RE와 같아야 한다.
-const APPROVAL_CANCEL_WORDS = "취소(?:해|해줘|합니다)?|아니|아니요|중단(?:해)?|안\\s*할게|하지\\s*마|그만|cancel|no|n|stop|abort";
-const APPROVAL_KEEP_WORDS = "유지(?:해|해줘)?|로컬\\s*유지|나중에|닫기|그냥\\s*둬|놔둬|keep|later";
-const approvalWords = (...parts) => new RegExp(`^(?:${parts.join("|")})[!.~?\\s]*$`, "i");
-const APPROVAL_ANSWER_RE = {
-  local: approvalWords("승인|승인해|승인해줘|승인할게|진행|진행해|진행해줘|실행|실행해|실행해줘|허용|허용해|허용해줘|허용할게",
-    "권한\\s*(?:줄게|줄게요|허용|허용해|허용해줘|허용할게|드릴게|드릴게요|줄\\s*테니\\s*(?:진행해|실행해|해줘)?)",
-    "ok|okay|yes|approve|approved|allow|go|ㅇㅇ|응|좋아|해줘|그렇게\\s*해",
-    "취소|취소해|취소해줘|중단|중지|그만|아니|안\\s*해|하지\\s*마|cancel|no|stop"),
-  "승인": approvalWords("승인(?:해|해줘|합니다)?|진행(?:해|해줘|하세요|하자)?|실행(?:해|해줘)?|바로\\s*(?:실행|진행|해줘|고쳐줘)",
-    "응|어|ㅇㅇ|ㅇㅋ|오케이|좋아|해줘|고쳐줘|수정해줘|ok|okay|yes|y|go|proceed|approve|approved|run", APPROVAL_CANCEL_WORDS),
-  "올려": approvalWords("올려(?:줘|주세요)?|푸시(?:해|해줘)?|pr\\s*(?:올려|올려줘|올리기|생성|만들어|만들어줘)|push|pr",
-    "(?:올리고|푸시하고|pr\\s*올리고)\\s*머지(?:해|해줘)?|push\\s*(?:and|&)\\s*merge", APPROVAL_KEEP_WORDS, APPROVAL_CANCEL_WORDS),
-  "머지": approvalWords("머지(?:해|해줘|합니다)?|pr\\s*머지(?:해|해줘)?|병합(?:해|해줘)?|merge", APPROVAL_KEEP_WORDS, APPROVAL_CANCEL_WORDS),
+// 승인을 기다리는 작업은 릴레이가 피드의 approvals로 알려 준다(작업을 들고 있는 비서가 답할 때마다 보고함).
+// 대화 글을 읽고 짐작하지 않는다. 버튼은 작업 번호를 함께 보내고, 워커는 번호가 다른 답을 실행하지 않는다.
+const APPROVAL_ACTIONS = {
+  work: {
+    title: "로컬 작업 승인", okLabel: "✓ 승인 · 바로 실행", okShort: "✓ 승인", okClass: "approval-btn-ok", okCmd: "승인",
+    okToast: "로컬 작업을 승인해 바로 실행을 요청했습니다",
+    noLabel: "거부", noCmd: "취소", noToast: "대기 중인 작업을 취소했습니다",
+  },
+  publish: {
+    title: "PR 올리기", okLabel: "🚀 PR 올리기", okClass: "approval-btn-pr", okCmd: "올려",
+    okToast: "변경 사항 커밋·푸시 및 PR 생성을 요청했습니다",
+    noLabel: "로컬 유지", noCmd: "유지", noToast: "변경 사항을 로컬 브랜치에만 유지합니다",
+  },
+  merge: {
+    title: "PR 머지", okLabel: "✓ PR 머지", okClass: "approval-btn-ok", okCmd: "머지",
+    okToast: "PR 머지 및 로컬 main 동기화를 요청했습니다",
+    noLabel: "나중에", noCmd: "유지", noToast: "PR은 열린 상태로 두겠습니다",
+  },
 };
-const APPROVAL_LEAD_RE = /^\s*(?:@(?:클로드|자비스|claude|안티그래비티|안티|antigravity|전체|모두|all)\s*)+/i;
-const APPROVAL_TO_RE = {
-  claude: /@(?:claude|클로드|자비스|전체|모두|all)/i,
-  antigravity: /@(?:antigravity|안티그래비티|안티|전체|모두|all)/i,
-};
-// 맥북이 꺼져 영상을 못 받거나(youtube_queue.OFFLINE) 답을 못 만들었으면(FAILED_NOTICE) 작업이 계속 기다릴 수 있다.
-const APPROVAL_STILL_WAITING_RE = /^(?:유튜브 영상은 (?:비서실 주인의 맥북이|한 번에)|지시는 잘 받았어요\. 그런데 지금은 답을 만들지 못했어요)/;
 const APPROVAL_SEND_GRACE_MS = 15000;
-const approvalSent = new Map();  // 카드 id → 방금 누른 답 {label, at}. 대화에 그 답이 보이면 대화를 따른다.
-const isoMs = (iso) => Date.parse(iso || "") || 0;
+const APPROVAL_BUSY_TEXT = "이 비서가 답하는 중이에요. 끝나면 버튼이 나와요";
+let approvals = null;            // 릴레이가 알려 준 목록. 이 세션의 피드를 받기 전에는 null
+const approvalSent = new Map();  // 작업 번호 → 방금 누른 답 {label, at}
 
-// "waiting"(버튼 보임) · "sent"(답을 전달하는 중) · "done"(워커가 답을 받음).
-// 워커가 받았다는 근거가 없으면 waiting이다. 잘못 사라지는 것보다 한 번 더 보이는 편이 낫다.
-// unsure는 답을 보냈지만 워커가 받았는지 대화만으로는 알 수 없다는 표시다.
-function approvalState(card, cfg, items) {
-  const src = card.source;
-  const cardAt = isoMs(card.replied_at || card.created_at);
-  const re = APPROVAL_ANSWER_RE[cfg.scope === LOCAL_TASK_SCOPE ? "local" : cfg.okCmd];
-  const toSource = (it) => {
-    const msg = String(it.message || "");
-    return APPROVAL_TO_RE[src].test(msg) || (!msg.trim().startsWith("@") && it.target === src);
-  };
-  const owner = items.filter((it) => it.source === "web" && isoMs(it.created_at) > cardAt && toSource(it));
-  const sentNow = approvalSent.get(card.id);
-  const freshTurn = (it) => items.find((r) => r.source === src
-    && isoMs(r.created_at) >= isoMs(it.created_at) && isoMs(r.created_at) - isoMs(it.created_at) <= 2000);
-  const isLocal = cfg.scope === LOCAL_TASK_SCOPE;
-  let state = { kind: "waiting", label: "", unsure: false };
-  for (const it of owner) {
-    const { words, taskId } = splitTaskId(String(it.message || "").trim().replace(APPROVAL_LEAD_RE, ""));
-    if (taskId && taskId !== cfg.taskId) continue; // 다른 카드에 한 답
-    // 답글이나 첨부가 붙으면 워커에는 글이 더 붙어서 가므로 승인으로 인정되지 않는다.
-    if (!re.test(words) || it.reply_to || it.reply_quote || (it.attachments || []).length) continue;
-    const at = isoMs(it.created_at);
-    if (sentNow && at >= sentNow.feedAt) approvalSent.delete(card.id);
-    // 그때 코딩 작업이 기다리고 있었다면 번호 없는 답은 코딩 작업의 것이다.
-    if (isLocal && !taskId && repoWaitingAt(src, at, items)) continue;
-    // 릴레이는 답과 동시에 그 비서의 차례를 만든다. 없으면 앞선 차례에 합쳐져 승인으로 인정되지 않은 것이다.
-    const turn = freshTurn(it);
-    if (!turn) { state = { kind: "waiting", label: "", unsure: true }; continue; }
-    const reply = String(turn.reply || "").trim();
-    if (turn.status === "pending" && !reply) { state = { kind: "sent", label: words, unsure: true }; continue; }
-    // 답이 오기 전에 보낸 다른 말이 자기 차례를 못 얻었으면 승인과 한 덩어리로 전달됐을 수 있다.
-    const merged = owner.some((o) => o !== it && isoMs(o.created_at) > at
-      && isoMs(o.created_at) < isoMs(turn.replied_at) && !freshTurn(o));
-    if (merged || turn.passed || turn.cancelled || !reply || APPROVAL_STILL_WAITING_RE.test(reply)) {
-      state = { kind: "waiting", label: "", unsure: true };
-      continue;
-    }
-    return { kind: "done", label: words, at };
+// 카드가 적힌 글 id → {approval, kind, label}. kind는 "waiting"(버튼 보임) · "sent"(누른 답을 처리하는 중) · "busy"(다른 말에 답하는 중).
+function computeApprovalViews(now = Date.now()) {
+  const list = (approvals || []).filter((a) => APPROVAL_ACTIONS[a.action]);
+  for (const { id, busy } of list) {
+    // 답이 끝났는데도 기다린다면 다시 누를 수 있어야 한다
+    if (!busy && now - (approvalSent.get(id)?.at ?? now) >= APPROVAL_SEND_GRACE_MS) approvalSent.delete(id);
   }
-  const press = approvalSent.get(card.id);
-  if (press && Date.now() - press.at < APPROVAL_SEND_GRACE_MS) return { kind: "sent", label: press.label, unsure: true };
-  return state;
+  // 한 카드를 누르면 릴레이가 busy로 알려 주기 전에도 같은 비서의 다른 카드를 잠근다. 두 답이 합쳐지면 둘 다 놓친다.
+  const answering = new Set(list.filter((a) => a.busy || approvalSent.has(a.id)).map((a) => a.source));
+  return new Map(list.map((approval) => {
+    const press = approvalSent.get(approval.id);
+    const kind = press ? "sent" : answering.has(approval.source) ? "busy" : "waiting";
+    return [approval.item_id, { approval, kind, label: press?.label || "" }];
+  }));
 }
-
-function repoWaitingAt(source, at, items) {
-  const before = items.filter((it) => approvalSlot(it) === `${source}:repo` && isoMs(it.replied_at || it.created_at) < at);
-  const card = before[before.length - 1];
-  if (!card) return false;
-  const state = approvalState(card, approvalConfig(source, card.reply), items);
-  return state.kind !== "done" || state.at >= at;
-}
-
-// 카드마다 지금 보여 줄 상태. 코딩 작업이 기다리는 동안 짧은 답은 코딩 작업이 먼저 받으므로
-// 같은 비서의 격리 폴더 카드는 "blocked"로 잠근다(다른 요청을 승인하는 일 방지). 번호가 있는 카드는 섞이지 않으므로 잠그지 않는다.
 let approvalViews = new Map();
-function computeApprovalViews(items) {
-  const views = new Map();
-  const latest = computeLatestApprovals(items);
-  for (const [slot, card] of latest) {
-    const cfg = approvalConfig(card.source, card.reply);
-    views.set(card.id, { item: card, cfg, slot, ...approvalState(card, cfg, items) });
-  }
-  for (const view of views.values()) {
-    if (!view.slot.endsWith(":local") || view.kind !== "waiting") continue;
-    const repo = latest.get(`${view.item.source}:repo`);
-    const repoView = repo && views.get(repo.id);
-    // 옛 대화를 다 받기 전에는 더 오래된 코딩 작업이 기다리는지 모르므로 잠가 둔다.
-    const numbered = !!view.cfg.taskId;
-    if (!repoView && !numbered && feedHasMore && approvalHistoryState !== "ready") { view.kind = "checking"; continue; }
-    if (!repoView || repoView.kind === "done") continue;
-    if (!numbered) view.kind = "blocked";
-    // 코딩 작업이 이미 처리됐을지도 모르면, 그 버튼이 격리 폴더 작업을 승인해 버릴 수 있어 둘 다 잠근다.
-    if (repoView.kind === "waiting" && repoView.unsure) {
-      if (!repoView.cfg.taskId) repoView.kind = "unclear";
-      if (!numbered) view.kind = "unclear";
-    }
-  }
-  // 비서가 앞선 답을 처리하는 동안 또 누르면 두 답이 한 덩어리로 전달돼 둘 다 놓친다. 끝날 때까지 다른 카드를 잠근다.
-  const busy = new Set([...views.values()].filter((v) => v.kind === "sent").map((v) => v.item.source));
-  for (const view of views.values()) if (view.kind === "waiting" && busy.has(view.item.source)) view.kind = "busy";
-  return views;
-}
 
-// 처음 받는 50개보다 오래된 카드도 찾도록, 세션을 열 때 한 번 더 거슬러 받는다(대화창에는 그리지 않음).
-// 잠긴 격리 폴더 카드가 있으면 끝까지 확인될 때까지 더 받는다.
-const APPROVAL_HISTORY_SIZE = 300;
-const APPROVAL_HISTORY_MAX_PAGES = 10;
-let approvalHistory = [];
-let approvalHistoryState = "idle"; // idle → loading → partial → ready(맨 처음 대화까지 다 확인함)
-let approvalHistoryPages = 0;
-let approvalHistoryCursor = null;
-let approvalHistoryRun = 0;        // 비우기·세션 이동 전에 보낸 요청의 답은 버린다
 function resetApprovalState() {
-  approvalHistory = [];
-  approvalHistoryState = "idle";
-  approvalHistoryPages = 0;
-  approvalHistoryCursor = null;
-  approvalHistoryRun += 1;
+  approvals = null;
   approvalSent.clear();
-}
-function approvalItems(items) {
-  if (!approvalHistory.length) return items;
-  const byId = new Map(approvalHistory.map((it) => [it.id, it]));
-  for (const it of items) byId.set(it.id, it);
-  return [...byId.values()].sort((a, b) => (a.seq || 0) - (b.seq || 0));
-}
-async function loadApprovalHistory() {
-  if (!feedHasMore || feedOldestSeq == null || approvalHistoryState === "loading" || approvalHistoryState === "ready") return;
-  const needMore = () => approvalHistoryPages === 0
-    || (approvalHistoryPages < APPROVAL_HISTORY_MAX_PAGES && [...approvalViews.values()].some((v) => v.kind === "checking"));
-  if (!needMore()) return;
-  const run = approvalHistoryRun;
-  approvalHistoryState = "loading";
-  try {
-    while (approvalHistoryState === "loading" && needMore()) {
-      const qs = new URLSearchParams({
-        session_id: currentSessionId, before_seq: String(approvalHistoryCursor ?? feedOldestSeq),
-        limit: String(APPROVAL_HISTORY_SIZE), compact_html: "1",
-      });
-      const data = await api(`/api/chat/feed?${qs}`);
-      if (run !== approvalHistoryRun) return;
-      const page = data.items || [];
-      approvalHistory = [...page, ...approvalHistory];
-      approvalHistoryPages += 1;
-      if (!data.has_more || !page.length || data.oldest_seq == null) approvalHistoryState = "ready";
-      else approvalHistoryCursor = data.oldest_seq;
-      renderApprovals();
-    }
-  } catch { /* 다음 갱신 때 이어서 받는다 */ } finally {
-    if (run === approvalHistoryRun && approvalHistoryState === "loading") approvalHistoryState = "partial";
-  }
 }
 
 function renderApprovals() {
-  renderApprovalBar(lastItems);
+  renderApprovalBar();
   syncFeedNodes($("#feed"), lastItems);
 }
 
 const approvalSendingIds = new Set();
 
-async function answerApproval(item, cfg, accept) {
+async function answerApproval(approval, accept) {
   // 세션을 옮기는 사이 남아 있던 옛 버튼이 새 세션으로 승인을 보내지 않게 한다.
-  if (item.session_id && item.session_id !== currentSessionId) return;
+  if (approval.session_id !== currentSessionId) return;
   // 그사이 답했거나 더 새 요청이 온 카드는 보내지 않는다.
-  if (computeApprovalViews(approvalItems(lastItems)).get(item.id)?.kind !== "waiting") { renderApprovals(); return; }
-  if (approvalSendingIds.has(item.id)) return;
+  const view = computeApprovalViews().get(approval.item_id);
+  if (view?.kind !== "waiting" || view.approval.id !== approval.id) { renderApprovals(); return; }
+  if (approvalSendingIds.has(approval.id)) return;
   const epoch = feedEpoch;
-  approvalSendingIds.add(item.id);
+  approvalSendingIds.add(approval.id);
   syncApprovalButtons();
-  const label = (accept ? cfg.okLabel : cfg.noLabel).replace(/^[^\p{L}\p{N}]+/u, "");
-  const feedAt = Math.max(0, ...lastItems.map((it) => isoMs(it.created_at))) + 1;
+  const act = APPROVAL_ACTIONS[approval.action];
+  const mention = approval.source === "antigravity" ? "@Antigravity" : "@Claude";
+  const label = (accept ? act.okLabel : act.noLabel).replace(/^[^\p{L}\p{N}]+/u, "");
   try {
-    const command = (accept ? cfg.okCmd : cfg.noCmd) + (cfg.taskId ? ` #${cfg.taskId}` : "");
-    const ok = await sendQuickBridgeAction(item.source, command, accept ? cfg.okToast : cfg.noToast);
-    if (ok) {
-      approvalSent.set(item.id, { label, at: Date.now(), feedAt });
+    const command = `${accept ? act.okCmd : act.noCmd} #${approval.id}`;
+    const ok = await sendQuickBridgeAction(approval.source, command, `${mention} ${accept ? act.okToast : act.noToast}`);
+    if (ok && epoch === feedEpoch) {
+      approvalSent.set(approval.id, { label, at: Date.now() });
       setTimeout(() => { if (epoch === feedEpoch) renderApprovals(); }, APPROVAL_SEND_GRACE_MS + 100);
     }
   } finally {
-    approvalSendingIds.delete(item.id);
+    approvalSendingIds.delete(approval.id);
     if (epoch === feedEpoch) renderApprovals();
     syncApprovalButtons();
   }
 }
 
-function approvalButtons(item, cfg, short = false) {
+function approvalButtons(approval, short = false) {
+  const act = APPROVAL_ACTIONS[approval.action];
   const make = (cls, label, accept) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = cls;
     btn.textContent = label;
-    btn.dataset.approvalId = String(item.id);
-    btn.disabled = approvalSendingIds.has(item.id);
-    btn.addEventListener("click", () => answerApproval(item, cfg, accept));
+    btn.dataset.approvalId = approval.id;
+    btn.disabled = approvalSendingIds.has(approval.id);
+    btn.addEventListener("click", () => answerApproval(approval, accept));
     return btn;
   };
-  return [make(cfg.okClass, (short && cfg.okShort) || cfg.okLabel, true), make("approval-btn-cancel", cfg.noLabel, false)];
+  return [make(act.okClass, (short && act.okShort) || act.okLabel, true), make("approval-btn-cancel", act.noLabel, false)];
 }
 
 function syncApprovalButtons() {
-  const busy = new Set([...approvalSendingIds].map(String));
-  document.querySelectorAll("[data-approval-id]").forEach((b) => { b.disabled = busy.has(b.dataset.approvalId); });
+  document.querySelectorAll("[data-approval-id]").forEach((b) => { b.disabled = approvalSendingIds.has(b.dataset.approvalId); });
 }
 
 // 대화를 올려 보지 않아도 답할 수 있게, 기다리는 승인 요청을 입력창 위에 모아 둔다.
-const APPROVAL_UNCLEAR_TEXT = "앞선 답이 전달됐는지 확실하지 않아요. 다시 요청해 주세요";
 let approvalBarSig = "";
-function renderApprovalBar(items) {
+function renderApprovalBar() {
   const bar = $("#approval-bar");
   if (!bar) return;
-  approvalViews = computeApprovalViews(approvalItems(items));
-  const waiting = [...approvalViews.values()].filter((v) => v.kind === "waiting" || v.kind === "unclear");
-  const sig = JSON.stringify(waiting.map(({ item, cfg, kind }) => [currentSessionId, item.id, cfg.okCmd, kind]));
+  approvalViews = computeApprovalViews();
+  const waiting = [...approvalViews.values()].filter((v) => v.kind !== "sent");
+  const sig = JSON.stringify(waiting.map(({ approval, kind }) => [currentSessionId, approval.id, kind]));
   if (sig === approvalBarSig) return;
   approvalBarSig = sig;
   bar.textContent = "";
-  for (const { item, cfg, kind } of waiting) {
+  for (const { approval, kind } of waiting) {
     const row = document.createElement("div");
     row.className = "approval-bar-row";
     const info = document.createElement("button");
@@ -940,13 +746,13 @@ function renderApprovalBar(items) {
     info.className = "approval-bar-info";
     info.title = "요청 내용 보기";
     const title = document.createElement("strong");
-    title.textContent = `${NAMES[item.source] || item.source} · ${cfg.title}`;
+    title.textContent = `${NAMES[approval.source] || approval.source} · ${APPROVAL_ACTIONS[approval.action].title}`;
     info.appendChild(title);
     const sub = document.createElement("span");
-    sub.textContent = kind === "unclear" ? `${cfg.scope} · ${APPROVAL_UNCLEAR_TEXT}` : cfg.scope;
+    sub.textContent = kind === "busy" ? `${approval.scope} · ${APPROVAL_BUSY_TEXT}` : approval.scope;
     info.appendChild(sub);
     info.addEventListener("click", async () => {
-      const find = () => [...feedNodes].find(([k]) => k.startsWith("item:") && k.endsWith(`:${item.id}`))?.[1].node;
+      const find = () => [...feedNodes].find(([k]) => k.startsWith("item:") && k.endsWith(`:${approval.item_id}`))?.[1].node;
       for (let i = 0; i < 8 && !find() && feedHasMore; i++) await loadOlderMessages();
       const node = find();
       if (!node) return;
@@ -955,7 +761,7 @@ function renderApprovalBar(items) {
     });
     const acts = document.createElement("div");
     acts.className = "approval-bar-actions";
-    if (kind === "waiting") acts.append(...approvalButtons(item, cfg, true));
+    if (kind === "waiting") acts.append(...approvalButtons(approval, true));
     row.append(info, acts);
     bar.appendChild(row);
   }
@@ -963,7 +769,7 @@ function renderApprovalBar(items) {
 }
 
 function syncFeedNodes(feed, items) {
-  approvalViews = computeApprovalViews(approvalItems(items));
+  approvalViews = computeApprovalViews();
   const wanted = [];
   const used = new Set();
   if (feedHasMore) {
@@ -988,8 +794,8 @@ function syncFeedNodes(feed, items) {
     const original = item.reply_to ? itemsById.get(item.reply_to) : null;
     const sig = JSON.stringify(item) + (original && !item.reply_quote
       ? "|" + (original.message || original.reply || "") : "")
-      + (approvalViews.has(item.id)
-        ? `|approval:${approvalViews.get(item.id).kind}:${approvalViews.get(item.id).label}` : "");
+      + (approvals && (item.approval || approvalViews.has(item.id))
+        ? `|approval:${approvalViews.get(item.id)?.kind}:${approvalViews.get(item.id)?.label}` : "");
     let entry = feedNodes.get(key);
     const isNew = !entry;
     const wasPending = !!(entry && entry.wasPending);
@@ -1488,7 +1294,7 @@ function renderFeed(data, opts = {}) {
     for (const id of data.deleted_artifacts) serverDeletedArtifactIds.add(String(id));
   }
   renderActivityTray(items);
-  renderApprovalBar(items);
+  renderApprovalBar();
   renderWorkspace(items);
   const feed = $("#feed");
   const { addedNewNode, newestAgentNode } = syncFeedNodes(feed, items);
@@ -1687,25 +1493,18 @@ function bubble(source, text, item, pending = false) {
     }
     body.appendChild(row);
   }
-  if (!pending && (source === "claude" || source === "antigravity")) {
-    const cfg = item ? approvalConfig(source, item.reply) : null;
-    if (cfg) {
-      const view = approvalViews.get(item.id);
-      const row = document.createElement("div");
-      row.className = "approval-action-row";
-      if (view?.kind === "waiting") {
-        row.append(...approvalButtons(item, cfg));
-      } else {
-        row.classList.add("approval-done");
-        row.textContent = !view ? "더 새 승인 요청이 아래에 있어요"
-          : view.kind === "busy" ? "이 비서가 앞선 답을 처리하고 있어요. 끝나면 버튼이 나와요"
-          : view.kind === "blocked" ? "먼저 이 비서의 코딩 작업 요청에 답해 주세요"
-          : view.kind === "checking" ? "이전 대화를 다 확인한 뒤에 버튼이 나와요"
-          : view.kind === "unclear" ? APPROVAL_UNCLEAR_TEXT
-          : view.kind === "sent" ? `${view.label} 전달 중…` : `✓ ${view.label} 보냄`;
-      }
-      body.appendChild(row);
+  if (!pending && approvals && (item?.approval || approvalViews.has(item?.id))) {
+    const view = approvalViews.get(item.id);
+    const row = document.createElement("div");
+    row.className = "approval-action-row";
+    if (view?.kind === "waiting") {
+      row.append(...approvalButtons(view.approval));
+    } else {
+      row.classList.add("approval-done");
+      row.textContent = !view ? "답을 기다리지 않는 요청이에요"
+        : view.kind === "busy" ? APPROVAL_BUSY_TEXT : `${view.label} 처리 중…`;
     }
+    body.appendChild(row);
   }
   const attached = attachmentBlock(item);
   if (attached) body.appendChild(attached);
@@ -1837,7 +1636,6 @@ async function loadFeed() {
     if (resp.status === 401) { sessionExpired(token); return; }
     if (resp.status === 304) {
       if (pollFailures > 0) { pollFailures = 0; setStatus(""); }
-      loadApprovalHistory();
       return;
     }
     if (!resp.ok) {
@@ -1872,6 +1670,7 @@ async function loadFeed() {
       return await loadFeed();
     }
     feedLastClearedBeforeSeq = srvCleared;
+    approvals = data.approvals || [];
 
     if (etag) lastFeedEtag = etag;
     const wasFailing = pollFailures > 0;
@@ -1902,7 +1701,7 @@ async function loadFeed() {
       feedNewestSeq = data.newest_seq ?? null;
     }
 
-    const sig = etag || JSON.stringify(renderData.items);
+    const sig = etag || JSON.stringify([renderData.items, approvals]);
     if (sig !== lastFeedSig || wasFailing) {
       lastFeedSig = sig;
       renderFeed(renderData);
@@ -1914,7 +1713,6 @@ async function loadFeed() {
       });
     }
     ackItems(data.items || []);
-    loadApprovalHistory();
   } catch (err) {
     if (err.message === "세션 만료") return;
     pollFailures = Math.min(pollFailures + 1, 3);
@@ -4551,6 +4349,13 @@ async function sendQuickBridgeAction(agentSource, command, toastText) {
   }
 }
 
+// "승인 #k7q2m" → "승인". worker/approval_ids.py의 split_id와 같아야 한다.
+function withoutTaskId(text) {
+  const body = String(text || "").trim();
+  const m = body.length <= 120 && body.replace(/[\s)\]`*!.~?]+$/, "").match(/^([\s\S]*)#[2-9a-hjkmnp-z]{5}$/i);
+  if (!m) return body;
+  return m[1].replace(/[\s(\[`*]+$/, "").replace(/(?:작업 ?)?번호$/, "").replace(/[\s(\[`*]+$/, "") || body;
+}
 // 승인·취소·PR·머지 같은 짧은 답은 [작업]을 붙이지 않는다. worker/claude_bridge.py와 local_task_runner.py의 답 목록과 같아야 한다.
 const CODING_SHORT_CONTROL_RE = /^(?:(?:@\S+\s+)*(?:승인(?:해|해줘|합니다|할게)?|진행(?:해|해줘|하세요|하자)?|실행(?:해|해줘)?|허용(?:해|해줘|할게)?|바로\s*(?:실행|진행|해줘|고쳐줘)|해줘|고쳐줘|수정해줘|그렇게\s*해|올려(?:줘|주세요)?|푸시(?:해|해줘)?|pr\s*(?:올려|올려줘|올리기|생성|만들어|만들어줘)|올리고\s*머지(?:해|해줘)?|푸시하고\s*머지(?:해|해줘)?|pr\s*올리고\s*머지(?:해|해줘)?|push\s*(?:and|&)\s*merge|머지(?:해|해줘|합니다)?|pr\s*머지(?:해|해줘)?|병합(?:해|해줘)?|취소(?:해|해줘|합니다)?|중단(?:해)?|중지|그만|아니(?:요)?|안\s*(?:할게|해)|하지\s*마|유지(?:해|해줘)?|로컬\s*유지|나중에|닫기|그냥\s*둬|놔둬|응|어|ㅇㅇ|ㅇㅋ|오케이|좋아|ok|okay|yes|y|n|no|go|proceed|run|allow|approve|approved|push|pr|merge|cancel|stop|abort|keep|later))[!.~?\s]*$/i;
 // 굵게(**[작업]**)·코드(`[작업]`)로 감싼 태그도 태그로 본다. worker/claude_bridge.py의 WORK_TRIGGER_RE와 같아야 한다.
@@ -4621,7 +4426,7 @@ function formatOutgoingCodingMessage(rawMessage) {
   // @ 없이 보낸 글은 방에서 뮤즈에게만 간다. 뮤즈는 코드를 못 고치므로
   // Coding ON에서는 [작업]·승인 같은 답을 고른 코딩 비서에게 바로 보낸다.
   const codingMention = target === "antigravity" ? "@Antigravity" : "@Claude";
-  if (CODING_SHORT_CONTROL_RE.test(splitTaskId(trimmed).words)) {
+  if (CODING_SHORT_CONTROL_RE.test(withoutTaskId(trimmed))) {
     if (!hasLeadingMention && !isOneOnOne && (target === "claude" || target === "antigravity")) {
       return `${codingMention} ${trimmed}`;
     }
