@@ -1163,6 +1163,7 @@ function renderAgentStatus(data) {
     }
   }
 
+  const menuScroll = bar.querySelector(".model-menu-popover")?.scrollTop || 0;
   bar.innerHTML = "";
   const wrap = document.createElement("div");
   wrap.className = "model-menu-wrap" + (modelMenuOpen ? " is-open" : "");
@@ -1266,6 +1267,7 @@ function renderAgentStatus(data) {
   wrap.appendChild(pop);
   bar.appendChild(wrap);
   bar.hidden = false;
+  pop.scrollTop = menuScroll; // 피드가 새로 올 때마다 다시 만들어도 보던 자리를 지킨다
 
   const notice = $("#operator-notice");
   if (notice) {
