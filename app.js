@@ -70,7 +70,7 @@ async function api(path, options = {}) {
   }
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));
-    throw new Error(data.detail || `요청 실패 (${resp.status})`);
+    throw Object.assign(new Error((typeof data.detail === "string" && data.detail) || `요청 실패 (${resp.status})`), { status: resp.status });
   }
   return resp.json();
 }
@@ -114,6 +114,7 @@ function logout() {
   resetFeedState();
   remoteSession = null;
   renderSessionMoveBar();
+  resetCodingSync();
   if ($("#active-session-pill")) $("#active-session-pill").textContent = "";
   purgeFeedSnapshots();
   htmlArtifactContentCache.clear();
@@ -1673,6 +1674,8 @@ async function loadFeed() {
     }
     feedLastClearedBeforeSeq = srvCleared;
     approvals = data.approvals || [];
+
+    syncCodingFromFeed(data);
 
     if (etag) lastFeedEtag = etag;
     const wasFailing = pollFailures > 0;
@@ -4246,16 +4249,25 @@ const DEFAULT_BRIDGE_REPOS = [
   "ArchiveTools", "AtmoTable", "Instron", "OCS_Alarm",
   "docutrans", "shaheen-pe-pfd", "shiftAlarm",
 ];
-let bridgeWorkMode = localStorage.getItem("ai-office-cb-mode") === "work";
+// 첫 피드를 받기 전에는 꺼진 것으로 본다. 그 뒤에는 서버에 적힌 이 방의 상태를 따른다.
+let bridgeWorkMode = false;
+// 탭마다 다른 방에 로그인할 수 있으므로 쓰는 값은 메모리에 둔다. localStorage는 처음 값과 예전 릴레이용이다.
+let codingTarget = localStorage.getItem("ai-office-cb-target") || "muse_team";
+let codingRepo = localStorage.getItem("ai-office-cb-repo") || "EarthCity";
+
+// 다른 기기에서 고른 저장소가 이 기기 목록에 없어도 보이고 그대로 쓰이게 한다
+function withSelectedRepo(repos) {
+  return [...new Set(codingRepo.startsWith(NEW_PROJECT_PREFIX) ? repos : [...repos, codingRepo])];
+}
 
 function loadBridgeRepos() {
   try {
     const saved = JSON.parse(localStorage.getItem("ai-office-cb-repos") || "[]");
     if (Array.isArray(saved) && saved.length) {
-      return [...new Set([...DEFAULT_BRIDGE_REPOS, ...saved.map(String).filter(Boolean)])];
+      return withSelectedRepo([...DEFAULT_BRIDGE_REPOS, ...saved.map(String).filter(Boolean)]);
     }
   } catch {}
-  return [...DEFAULT_BRIDGE_REPOS];
+  return withSelectedRepo(DEFAULT_BRIDGE_REPOS);
 }
 
 function saveCustomBridgeRepo(name) {
@@ -4275,7 +4287,6 @@ function renderCodeBridgeSettings() {
   });
   if (!repoSel) return;
 
-  const prevRepo = localStorage.getItem("ai-office-cb-repo") || "EarthCity";
   const repos = loadBridgeRepos();
   repoSel.innerHTML = "";
   for (const r of repos) {
@@ -4288,7 +4299,7 @@ function renderCodeBridgeSettings() {
   addOpt.value = "__add__";
   addOpt.textContent = "+ 저장소 직접 추가…";
   repoSel.appendChild(addOpt);
-  repoSel.value = repos.includes(prevRepo) ? prevRepo : repos[0];
+  repoSel.value = repos.includes(codingRepo) ? codingRepo : repos[0];
 }
 
 function applyCodeBridgePrefix() {
@@ -4368,26 +4379,13 @@ const SAFE_NEW_PROJECT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CODING_TARGETS = ["muse_team", "claude", "antigravity"];
 
 function getSelectedCodingTarget() {
-  const saved = (localStorage.getItem("ai-office-cb-target") || "muse_team").trim();
-  return CODING_TARGETS.includes(saved) ? saved : "muse_team";
+  return CODING_TARGETS.includes(codingTarget) ? codingTarget : "muse_team";
 }
 
 function getCodingTargetLabel(target) {
   if (target === "claude") return "Claude";
   if (target === "antigravity") return "Antigravity";
   return "🤝 뮤즈 분업";
-}
-
-function getSelectedCodingRepo() {
-  const settingsSel = $("#cb-repo-select");
-  const saved = localStorage.getItem("ai-office-cb-repo");
-  if (saved && saved !== "__add__" && saved !== "__new__") {
-    return String(saved).trim();
-  }
-  const candidate = (settingsSel && settingsSel.value && settingsSel.value !== "__add__" && settingsSel.value !== "__new__")
-    ? settingsSel.value
-    : "EarthCity";
-  return String(candidate || "").trim();
 }
 
 function formatCodingRepoDisplay(repoValue) {
@@ -4439,7 +4437,7 @@ function formatOutgoingCodingMessage(rawMessage) {
     if (CODING_DIVISION_TAG_RE.test(trimmed)) return `@뮤즈 ${trimmed}`;
     return `${codingMention} ${trimmed}`;
   }
-  const repoTag = formatCodingRepoTag(getSelectedCodingRepo());
+  const repoTag = formatCodingRepoTag(codingRepo);
   const workTag = repoTag ? `[작업] ${repoTag}` : "[작업]";
   const divTag = repoTag ? `[코딩분업] ${repoTag}` : "[코딩분업]";
 
@@ -4464,6 +4462,196 @@ function formatOutgoingCodingMessage(rawMessage) {
   return `@뮤즈 ${divTag} ${trimmed}`;
 }
 
+// ---- 기기 사이 Coding ON/OFF 맞추기
+// 켜짐·담당·저장소를 한 묶음으로 서버에 방마다 하나 둔다. 맥 앱의 CodingSync.swift와 같은 규칙이다.
+const CODING_RETRY_MS = 5000;
+const CODING_SEEN_KEY = "ai-office-coding-seen";
+// 아직 못 전한 끄기가 끄려던 rev. 다시 열거나 다시 로그인해도 끄기를 지킨다. 방마다 따로 둔다
+const codingOffKey = () => `ai-office-coding-off-pending:${codingRoom}`;
+let codingRoom = "";
+let codingSynced = false;   // 릴레이가 coding_mode를 아는가. 예전 릴레이면 이 기기에만 저장한다
+let codingLoaded = false;   // 첫 피드를 받았는가
+let codingRemote = null;    // 서버에 적힌 마지막 상태 {on, target, repo, new_project, device_id, platform, at, rev}
+let codingDirty = false;    // 여기서 바꾼 것을 아직 서버에 못 적었다
+let codingUndoOn = false;   // 못 전한 것이 사용자가 누른 끄기가 아니라, 실패한 켜기를 되돌리는 끄기다
+let codingPushing = false;
+let codingSkipped = null;   // 보내는 동안 피드로 온 상태. 다 보낸 뒤 더 새것이면 따른다
+let codingRetryTimer = null;
+let codingEpoch = 0;        // 로그아웃하면 올린다. 앞사람이 보낸 요청의 답이 늦게 와도 무시한다
+
+function setCodingLocal({ on = bridgeWorkMode, target = codingTarget, repo = codingRepo }) {
+  bridgeWorkMode = on;
+  codingTarget = target;
+  codingRepo = repo || codingRepo;
+  localStorage.setItem("ai-office-cb-mode", on ? "work" : "read");
+  localStorage.setItem("ai-office-cb-target", codingTarget);
+  localStorage.setItem("ai-office-cb-repo", codingRepo);
+  renderCodeBridgeSettings();
+  renderCodingToggleBar();
+  renderCodingSyncBar();
+}
+
+// 사용자가 이 기기에서 바꿨다
+function changeCoding(change) {
+  if (!codingLoaded) { // 서버 상태를 모르는 채로 켜거나 끄지 않는다
+    showToast("서버에 연결한 뒤 바꿀 수 있어요");
+    renderCodeBridgeSettings();
+    return;
+  }
+  setCodingLocal(change);
+  if (!codingSynced) return;
+  codingDirty = true;
+  codingUndoOn = false;
+  if (bridgeWorkMode) localStorage.removeItem(codingOffKey());
+  else localStorage.setItem(codingOffKey(), String(codingRemote.rev));
+  pushCoding();
+}
+
+function applyRemoteCoding() {
+  const { on, target, repo, new_project: isNew } = codingRemote; // 켠 적 없는 방이면 on과 rev만 있다
+  setCodingLocal({ on, target, repo: isNew && repo ? NEW_PROJECT_PREFIX + repo : repo });
+}
+
+async function pushCoding() {
+  if (codingPushing || !codingDirty) return;
+  clearTimeout(codingRetryTimer);
+  codingPushing = true;
+  const epoch = codingEpoch;
+  try {
+    while (codingDirty) { // 보내는 사이 또 바꿨으면 마지막 상태를 다시 보낸다
+      codingDirty = false;
+      const isNew = codingRepo.startsWith(NEW_PROJECT_PREFIX);
+      const res = await api("/api/chat/coding-mode", {
+        method: "POST",
+        body: JSON.stringify({
+          on: bridgeWorkMode, target: getSelectedCodingTarget(),
+          repo: isNew ? codingRepo.slice(NEW_PROJECT_PREFIX.length) : codingRepo, new_project: isNew,
+          device_id: DEVICE_ID, platform: DEVICE_PLATFORM, base_rev: codingRemote.rev,
+          undo: !bridgeWorkMode && codingUndoOn,
+        }),
+      });
+      if (epoch !== codingEpoch) return;
+      codingRemote = res.coding_mode;
+      codingRetryTimer = null;
+      if (!codingDirty) localStorage.removeItem(codingOffKey());
+      // 거절됐으면 그사이 또 누른 켜기도 보내지 않는다. 그사이 누른 끄기는 보낸다
+      if (!res.ok && (!codingDirty || bridgeWorkMode)) {
+        codingDirty = false;
+        applyRemoteCoding();
+        showToast("다른 기기에서 먼저 바꿔서 그 상태로 맞췄어요. 바꾸려면 다시 눌러 주세요");
+      }
+      renderCodingSyncBar();
+    }
+  } catch (err) {
+    if (epoch !== codingEpoch) return;
+    const refused = err.status >= 400 && err.status < 500 && err.status !== 429; // 다시 보내도 같다
+    codingDirty = false;
+    if (bridgeWorkMode) {
+      applyRemoteCoding();
+      showToast(`서버에 전하지 못해 Coding 설정을 되돌렸어요 (${err.message})`);
+      // 답만 못 받았고 서버에는 켜졌을 수 있다. 되돌린 결과가 꺼짐이면 서버에도 확실히 끈다
+      codingUndoOn = true;
+      if (!refused && !bridgeWorkMode) retryCodingOff();
+    } else if (refused) {
+      codingRetryTimer = null;
+      localStorage.removeItem(codingOffKey());
+      showToast(`Coding 설정을 다른 기기에 전하지 못했어요 (${err.message})`);
+    } else {
+      if (!codingRetryTimer) showToast("이 기기의 Coding은 꺼 두었어요. 다른 기기에는 연결되면 전할게요");
+      retryCodingOff();
+    }
+  } finally {
+    if (epoch === codingEpoch) {
+      codingPushing = false;
+      const skipped = codingSkipped;
+      codingSkipped = null;
+      if (skipped) syncCodingFromFeed({ coding_mode: skipped });
+    }
+  }
+}
+
+function retryCodingOff() {
+  codingDirty = true;
+  codingRetryTimer = setTimeout(pushCoding, CODING_RETRY_MS);
+  localStorage.setItem(codingOffKey(), String(codingRemote.rev));
+}
+
+function syncCodingFromFeed(data) {
+  const firstFeed = !codingLoaded;
+  codingLoaded = true;
+  codingSynced = "coding_mode" in data;
+  if (data.room) codingRoom = data.room;
+  if (!codingSynced) {
+    codingRemote = null;
+    if (firstFeed) setCodingLocal({ on: localStorage.getItem("ai-office-cb-mode") === "work" });
+    return;
+  }
+  const next = data.coding_mode;
+  if (codingPushing) { codingSkipped = next; return; }
+  const first = !codingRemote; // 열어 둔 채로 릴레이가 새로 배포된 때도 처음이다
+  // 이미 아는 것보다 오래된 답이면 지금 화면을 그대로 둔다
+  if (!first && next.rev <= codingRemote.rev) return;
+  const wasOn = bridgeWorkMode;
+  codingRemote = next;
+  if (codingDirty) {
+    if (!codingUndoOn || next.device_id === DEVICE_ID) return; // 여기서 끈 것을 먼저 전한다
+    // 다른 기기가 새로 정했다. 되돌리기로 덮지 않고 따른다 (늦게 온 내 켜기는 서버가 거절한다)
+    clearTimeout(codingRetryTimer);
+    codingRetryTimer = null;
+    codingDirty = false;
+  }
+  applyRemoteCoding();
+  if (!first) {
+    if (wasOn && !bridgeWorkMode) showToast(`${codingDeviceName()}에서 Coding을 껐어요`);
+    return;
+  }
+  // 지난번에 못 전한 끄기. 그 뒤로 다른 기기가 바꾸지 않았을 때만 지킨다
+  const pendingOff = localStorage.getItem(codingOffKey());
+  localStorage.removeItem(codingOffKey());
+  if (pendingOff && (pendingOff === String(next.rev) || next.device_id === DEVICE_ID)) changeCoding({ on: false });
+}
+
+function resetCodingSync() {
+  clearTimeout(codingRetryTimer);
+  codingRetryTimer = codingRemote = codingSkipped = null;
+  codingSynced = codingLoaded = codingDirty = codingPushing = false;
+  codingEpoch += 1;
+  setCodingLocal({ on: false }); // 다음에 로그인하는 사람의 방으로 번지지 않게 한다
+}
+
+function codingDeviceName() {
+  return DEVICE_NAMES[codingRemote?.platform] || "다른 기기";
+}
+
+// 다른 기기에서 켠 것임을 입력창 위에 알린다
+function renderCodingSyncBar() {
+  const bar = $("#coding-sync-bar");
+  if (!bar) return;
+  const show = bridgeWorkMode && codingRemote?.on && codingRemote.device_id !== DEVICE_ID
+    && String(codingRemote.rev) !== localStorage.getItem(CODING_SEEN_KEY);
+  bar.hidden = !show;
+  if (show) {
+    $("#coding-sync-text").textContent = `${codingDeviceName()}에서 Coding을 켰어요. 여기서 보내는 글도 작업 지시가 돼요`;
+  }
+}
+
+$("#coding-sync-off")?.addEventListener("click", () => changeCoding({ on: false }));
+$("#coding-sync-close")?.addEventListener("click", () => {
+  localStorage.setItem(CODING_SEEN_KEY, String(codingRemote?.rev || ""));
+  renderCodingSyncBar();
+});
+
+function fillRepoButton(btn, name, selected) {
+  const label = document.createElement("span");
+  label.textContent = name;
+  btn.append(label);
+  if (!selected) return;
+  const check = document.createElement("span");
+  check.className = "coding-pop-check";
+  check.textContent = "✓";
+  btn.append(check);
+}
+
 let codingMenuOpen = false;
 let codingMenuDismissBound = false;
 
@@ -4486,9 +4674,8 @@ function renderCodingToggleBar() {
   const composer = $("#composer");
   const input = $("#input");
   const repos = loadBridgeRepos();
-  const savedRepo = localStorage.getItem("ai-office-cb-repo") || "EarthCity";
-  const isNewProj = savedRepo.startsWith(NEW_PROJECT_PREFIX) && savedRepo.length > NEW_PROJECT_PREFIX.length;
-  const activeRepo = isNewProj ? savedRepo : (repos.includes(savedRepo) ? savedRepo : (repos[0] || "EarthCity"));
+  const activeRepo = codingRepo;
+  const isNewProj = activeRepo.startsWith(NEW_PROJECT_PREFIX);
   const activeTarget = getSelectedCodingTarget();
   const repoDisp = formatCodingRepoDisplay(activeRepo);
   const targetDisp = getCodingTargetLabel(activeTarget);
@@ -4506,6 +4693,7 @@ function renderCodingToggleBar() {
 
   if (wrap) wrap.classList.toggle("is-open", codingMenuOpen);
   if (btn) {
+    btn.disabled = !codingLoaded;
     btn.classList.toggle("is-on", bridgeWorkMode);
     btn.setAttribute("aria-expanded", String(codingMenuOpen));
   }
@@ -4532,17 +4720,14 @@ function renderCodingToggleBar() {
   toggleRow.innerHTML = `
     <span class="coding-pop-toggle-text">
       <strong>코딩 모드</strong>
-      <small>${bridgeWorkMode ? "전송 시 코딩 모드로 자동 실행" : "꺼짐 · 일반 대화 모드"}</small>
+      <small>${bridgeWorkMode ? "전송 시 코딩 모드로 자동 실행" : "꺼짐 · 일반 대화 모드"}${codingSynced ? "<br>내 기기 모두에 적용돼요" : ""}</small>
     </span>
     <span class="coding-switch ${bridgeWorkMode ? "is-on" : ""}" aria-hidden="true"><span></span></span>
   `;
   toggleRow.addEventListener("click", () => {
-    bridgeWorkMode = !bridgeWorkMode;
-    localStorage.setItem("ai-office-cb-mode", bridgeWorkMode ? "work" : "read");
-    renderCodeBridgeSettings();
-    renderCodingToggleBar();
+    changeCoding({ on: !bridgeWorkMode });
     const t = getSelectedCodingTarget();
-    const rDisp = formatCodingRepoDisplay(getSelectedCodingRepo());
+    const rDisp = formatCodingRepoDisplay(codingRepo);
     setStatus(
       bridgeWorkMode
         ? (t === "muse_team"
@@ -4567,17 +4752,11 @@ function renderCodingToggleBar() {
     tBtn.className = "coding-pop-chip" + (t === activeTarget ? " is-active" : "");
     tBtn.textContent = getCodingTargetLabel(t);
     tBtn.addEventListener("click", () => {
-      localStorage.setItem("ai-office-cb-target", t);
-      if (!bridgeWorkMode) {
-        bridgeWorkMode = true;
-        localStorage.setItem("ai-office-cb-mode", "work");
-        renderCodeBridgeSettings();
-      }
-      renderCodingToggleBar();
+      changeCoding({ on: true, target: t });
       setStatus(
         t === "muse_team"
-          ? `🤝 코딩 담당: 뮤즈 분업 (${formatCodingRepoDisplay(getSelectedCodingRepo())})`
-          : `💻 코딩 담당: ${getCodingTargetLabel(t)} (${formatCodingRepoDisplay(getSelectedCodingRepo())})`
+          ? `🤝 코딩 담당: 뮤즈 분업 (${formatCodingRepoDisplay(codingRepo)})`
+          : `💻 코딩 담당: ${getCodingTargetLabel(t)} (${formatCodingRepoDisplay(codingRepo)})`
       );
     });
     targetRow.appendChild(tBtn);
@@ -4596,7 +4775,7 @@ function renderCodingToggleBar() {
     const curNewBtn = document.createElement("button");
     curNewBtn.type = "button";
     curNewBtn.className = "coding-pop-repo-item is-active";
-    curNewBtn.innerHTML = `<span>${formatCodingRepoDisplay(activeRepo)}</span><span class="coding-pop-check">✓</span>`;
+    fillRepoButton(curNewBtn, formatCodingRepoDisplay(activeRepo), true);
     curNewBtn.addEventListener("click", () => closeCodingMenu());
     repoList.appendChild(curNewBtn);
   }
@@ -4605,15 +4784,9 @@ function renderCodingToggleBar() {
     rBtn.type = "button";
     const isSel = !isNewProj && activeRepo === r;
     rBtn.className = "coding-pop-repo-item" + (isSel ? " is-active" : "");
-    rBtn.innerHTML = `<span>${r}</span>${isSel ? '<span class="coding-pop-check">✓</span>' : ""}`;
+    fillRepoButton(rBtn, r, isSel);
     rBtn.addEventListener("click", () => {
-      localStorage.setItem("ai-office-cb-repo", r);
-      if (!bridgeWorkMode) {
-        bridgeWorkMode = true;
-        localStorage.setItem("ai-office-cb-mode", "work");
-      }
-      renderCodeBridgeSettings();
-      renderCodingToggleBar();
+      changeCoding({ on: true, repo: r });
       closeCodingMenu();
       $("#input")?.focus();
     });
@@ -4632,12 +4805,8 @@ function renderCodingToggleBar() {
     closeCodingMenu();
     const clean = promptNewProjectName();
     if (clean) {
-      localStorage.setItem("ai-office-cb-repo", NEW_PROJECT_PREFIX + clean);
-      bridgeWorkMode = true;
-      localStorage.setItem("ai-office-cb-mode", "work");
+      changeCoding({ on: true, repo: NEW_PROJECT_PREFIX + clean });
       setStatus(`✨ 새 프로젝트 '${clean}' 선택됨 — 지시 후 승인하시면 로컬 git 저장소가 자동 생성됩니다.`);
-      renderCodeBridgeSettings();
-      renderCodingToggleBar();
       $("#input")?.focus();
     }
   });
@@ -4653,9 +4822,7 @@ function renderCodingToggleBar() {
     if (custom && custom.trim()) {
       const clean = custom.trim().replace(/\s+/g, "");
       saveCustomBridgeRepo(clean);
-      localStorage.setItem("ai-office-cb-repo", clean);
-      renderCodeBridgeSettings();
-      renderCodingToggleBar();
+      changeCoding({ repo: clean });
     }
   });
   footerActions.appendChild(addRepoBtn);
@@ -4665,9 +4832,7 @@ function renderCodingToggleBar() {
 document.querySelectorAll('input[name="cb-mode"]').forEach((el) => {
   el.addEventListener("change", () => {
     if (!el.checked) return;
-    bridgeWorkMode = el.value === "work";
-    localStorage.setItem("ai-office-cb-mode", bridgeWorkMode ? "work" : "read");
-    renderCodingToggleBar();
+    changeCoding({ on: el.value === "work" });
   });
 });
 
@@ -4678,14 +4843,13 @@ $("#cb-repo-select")?.addEventListener("change", (ev) => {
     if (custom && custom.trim()) {
       const clean = custom.trim().replace(/\s+/g, "");
       saveCustomBridgeRepo(clean);
-      localStorage.setItem("ai-office-cb-repo", clean);
+      changeCoding({ repo: clean });
+    } else {
+      renderCodeBridgeSettings();
     }
-    renderCodeBridgeSettings();
-    renderCodingToggleBar();
     return;
   }
-  localStorage.setItem("ai-office-cb-repo", sel.value);
-  renderCodingToggleBar();
+  changeCoding({ repo: sel.value });
 });
 
 $("#coding-toggle-btn")?.addEventListener("click", (ev) => {
